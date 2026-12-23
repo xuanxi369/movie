@@ -1,6 +1,6 @@
 // 首页核心业务逻辑：海报墙引擎、多源聚合检索、详情与选集播放
 
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","dyttzy","bfzy","ruyi"]');
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","bfzy","ruyi"]');
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]');
 
 let currentEpisodeIndex = 0;
@@ -47,11 +47,24 @@ const SENSITIVE_TYPE_KEYWORDS = [
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        selectedAPIs = ['tyyszy', 'bfzy', 'dyttzy', 'ruyi'];
+        selectedAPIs = ['tyyszy', 'bfzy', 'ruyi'];
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
         localStorage.setItem('hasInitializedDefaults', 'true');
+    } else if (Array.isArray(selectedAPIs)) {
+        // 自动清理本地缓存中已下线的内置片源标识
+        const cleanedAPIs = selectedAPIs.filter(apiKey => {
+            if (typeof apiKey !== 'string') return false;
+            if (apiKey.startsWith('custom_')) {
+                return Boolean(getCustomApiInfo(apiKey.replace('custom_', '')));
+            }
+            return Boolean(API_SITES[apiKey]);
+        });
+        if (cleanedAPIs.length !== selectedAPIs.length) {
+            selectedAPIs = cleanedAPIs;
+            localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+        }
     }
 
     initAPICheckboxes();
@@ -181,7 +194,7 @@ function getActivePosterSources() {
         return API_SITES[apiKey] && !API_SITES[apiKey].adult;
     });
 
-    const fallbackPool = ['dyttzy', 'ruyi', 'bfzy', 'tyyszy', 'dbzy'];
+    const fallbackPool = ['ruyi', 'bfzy', 'tyyszy', 'dbzy'];
     const pool = validSelected.length > 0 ? validSelected : fallbackPool;
     return pool.slice(0, 4);
 }

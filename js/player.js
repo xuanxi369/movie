@@ -1423,15 +1423,21 @@ async function showSwitchResourceModal() {
     const activeCustom = JSON.parse(localStorage.getItem('customAPIs') || '[]');
     const candidateKeys = activeSelected.length > 0 ? activeSelected : selectedAPIs;
 
-    const resourceOptions = candidateKeys.map((curr) => {
+    const validCandidateKeys = candidateKeys.filter((curr) => {
+        if (typeof curr !== 'string') return false;
+        if (curr.startsWith('custom_')) {
+            const customIndex = parseInt(curr.replace('custom_', ''), 10);
+            return Boolean(activeCustom[customIndex]);
+        }
+        return Boolean(API_SITES[curr]);
+    });
+
+    const resourceOptions = validCandidateKeys.map((curr) => {
         if (API_SITES[curr]) {
             return { key: curr, name: API_SITES[curr].name };
         }
         const customIndex = parseInt(curr.replace('custom_', ''), 10);
-        if (activeCustom[customIndex]) {
-            return { key: curr, name: activeCustom[customIndex].name || '自定义片源' };
-        }
-        return { key: curr, name: '其他片源' };
+        return { key: curr, name: activeCustom[customIndex]?.name || '自定义片源' };
     });
 
     const allResults = {};
