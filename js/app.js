@@ -1,6 +1,6 @@
 // 首页核心业务逻辑：海报墙引擎、多源聚合检索、详情与选集播放
 
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","bfzy","ruyi"]');
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","dbzy","ruyi"]');
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]');
 
 let currentEpisodeIndex = 0;
@@ -47,7 +47,7 @@ const SENSITIVE_TYPE_KEYWORDS = [
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        selectedAPIs = ['tyyszy', 'bfzy', 'ruyi'];
+        selectedAPIs = ['tyyszy', 'dbzy', 'ruyi'];
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
@@ -62,7 +62,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return Boolean(API_SITES[apiKey]);
         });
         if (cleanedAPIs.length !== selectedAPIs.length) {
-            selectedAPIs = cleanedAPIs;
+            selectedAPIs = cleanedAPIs.length > 0 ? cleanedAPIs : ['tyyszy', 'dbzy', 'ruyi'];
             localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         }
     }
@@ -195,7 +195,7 @@ function getActivePosterSources() {
         return API_SITES[apiKey] && !API_SITES[apiKey].adult;
     });
 
-    const fallbackPool = ['ruyi', 'bfzy', 'tyyszy', 'dbzy'];
+    const fallbackPool = ['ruyi', 'tyyszy', 'dbzy', 'jisu'];
     const pool = validSelected.length > 0 ? validSelected : fallbackPool;
     return pool.slice(0, 4);
 }
