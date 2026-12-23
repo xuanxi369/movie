@@ -12,12 +12,24 @@ const PASSWORD_CONFIG = {
 
 // 网站信息配置
 const SITE_CONFIG = {
-    name: 'LibreTV',
+    name: 'IIEAO 开源观影',
     url: 'https://libretv.is-an.org',
-    description: '免费在线视频搜索与观看平台',
+    description: '在线影视聚合检索与海报浏览平台',
     logo: 'image/logo.png',
-    version: '1.0.3'
+    version: '1.1.0'
 };
+
+// 共享获取自定义 API 信息函数（供首页与播放器页面统一调用）
+function getCustomApiInfo(customApiIndex) {
+    const index = parseInt(customApiIndex, 10);
+    if (isNaN(index) || index < 0) return null;
+    try {
+        const list = JSON.parse(localStorage.getItem('customAPIs') || '[]');
+        return index < list.length ? list[index] : null;
+    } catch (e) {
+        return null;
+    }
+}
 
 // API站点配置
 const API_SITES = {

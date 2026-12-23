@@ -1,32 +1,91 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>私隱政策</title>
-	<script src="libs/tailwindcss.min.js"></script>
-	<link rel="stylesheet" href="css/styles.css">
-	<link rel="manifest" href="manifest.json">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>隐私政策与服务说明 - IIEAO 开源观影</title>
+    <link rel="icon" href="image/logo.png">
+    <link rel="apple-touch-icon" href="image/logo-black.png">
+    <link rel="manifest" href="manifest.json">
+    <script src="libs/tailwindcss.min.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
 </head>
-<body class="page-bg text-white">
-	<div class="container mx-auto px-4 py-8">
-		<header class="text-center mb-8">
-			<h1 class="text-5xl font-bold gradient-text">私隱政策</h1>
-		</header>
-		<main class="text-center">
-			<p class="text-gray-300 mb-4">
-				我們尊重並保護您的私隱。我們不會收集任何個人資料，亦不會限制存取或使用本網站。
-			</p>
-			<p class="text-gray-300">
-				本平台僅用於提供網上影片搜尋及播放服務。所有數據均由第三方接口 (API) 提供，我們不會儲存或追蹤用戶資訊。
-			</p>
-		</main>
-		<footer class="mt-12 text-center">
-			<div class="flex justify-center space-x-4">
-				<a href="/" class="text-gray-400 hover:text-white transition-colors">回到首頁</a>
-				<a href="https://www.msf.hk/zh-hant/donate/general?type=one-off" target="_blank" rel="noopener" class="text-blue-400 hover:text-blue-300 transition-colors">捐贈</a>
-			</div>
-		</footer>
-	</div>
+<body class="page-bg">
+    <!-- 顶部固定导航栏 -->
+    <header class="site-header">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <a href="/" class="brand-mark" aria-label="返回首页">
+                <span class="brand-badge">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
+                    </svg>
+                </span>
+                <span class="brand-title">IIEAO</span>
+                <span class="brand-subtitle hidden sm:inline">开源观影</span>
+            </a>
+
+            <a href="/" class="btn-secondary !py-1.5 !px-3.5 !text-xs">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                </svg>
+                <span>返回首页</span>
+            </a>
+        </div>
+    </header>
+
+    <!-- 正文内容 -->
+    <main class="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-14">
+        <div class="mb-8">
+            <span class="inline-block text-xs font-semibold tracking-widest uppercase text-[#d4a853] mb-2">Privacy &amp; Architecture</span>
+            <h1 class="text-2xl sm:text-3xl font-bold text-[#f4f4f5] tracking-tight">隐私政策与数据说明</h1>
+            <p class="text-sm text-[#a1a1aa] mt-2">我们坚持最小化数据处理原则，尊重并保护每一位访问者的浏览隐私。</p>
+        </div>
+
+        <div class="space-y-4">
+            <section class="p-5 sm:p-6 bg-[#131317] border border-white/[0.07] rounded-2xl">
+                <h2 class="text-base font-semibold text-[#f4f4f5] mb-2">一、零个人隐私采集</h2>
+                <p class="text-sm text-[#a1a1aa] leading-relaxed">
+                    IIEAO 开源观影平台无需注册账号即可使用。服务端不建立用户画像，不收集、不存储您的姓名、电子邮箱、设备指纹或搜索历史等个人身份信息。
+                </p>
+            </section>
+
+            <section class="p-5 sm:p-6 bg-[#131317] border border-white/[0.07] rounded-2xl">
+                <h2 class="text-base font-semibold text-[#f4f4f5] mb-2">二、浏览器本地存储说明</h2>
+                <p class="text-sm text-[#a1a1aa] leading-relaxed">
+                    为提供断点续播、观看历史同步及自定义片源配置能力，本应用仅在您的浏览器本地（<code class="text-xs px-1.5 py-0.5 rounded bg-white/[0.06] text-[#e4e4e7]">localStorage</code>）保存播放进度与偏好设置。此类数据完全留存在您的终端设备中，您可随时通过首页「片源设置 — 清空本地缓存」一键彻底移除。
+                </p>
+            </section>
+
+            <section class="p-5 sm:p-6 bg-[#131317] border border-white/[0.07] rounded-2xl">
+                <h2 class="text-base font-semibold text-[#f4f4f5] mb-2">三、第三方公开接口与流媒体免责声明</h2>
+                <p class="text-sm text-[#a1a1aa] leading-relaxed">
+                    本平台仅作为前端聚合检索与流媒体播放器工具运行，服务器本身不存储、不制作、不分发任何音视频媒体文件。页面呈现的海报、简介及播放直链均实时检索自第三方公开采集接口，使用者应自行遵守所在地适用法律法规。
+                </p>
+            </section>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="footer py-8">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
+            <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
+                <div class="flex items-center gap-2 text-[#a1a1aa] font-semibold tracking-wider">
+                    <svg class="w-4 h-4 text-[#d4a853]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
+                    </svg>
+                    <span>IIEAO OPEN SOURCE MOVIE</span>
+                </div>
+                <span>2026 &copy; Charles &middot; Millychck@gmail.com</span>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <span>基于 LibreSpark 开源架构</span>
+                <span class="text-white/15">|</span>
+                <a href="/" class="text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors">返回首页</a>
+            </div>
+        </div>
+    </footer>
 </body>
 </html>

@@ -1,128 +1,123 @@
-/* 添加重定向页面的基本样式 */
+/*
+ * IIEAO 放映过渡页样式
+ */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
 body {
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background-color: #0f1622;
-    color: white;
     margin: 0;
-    padding: 0;
-    height: 100vh;
+    padding: 1.25rem;
+    min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background-color: #09090b;
+    background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(212, 168, 83, 0.08), transparent 70%);
+    color: #f4f4f5;
+    -webkit-font-smoothing: antialiased;
 }
 
 .redirect-container {
+    width: 100%;
+    max-width: 400px;
+    padding: 2.25rem 2rem;
     text-align: center;
-    max-width: 90%;
-    width: 380px;
-    padding: 2rem;
-    background-color: rgba(0, 0, 0, 0.3);
-    border-radius: 16px;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background-color: #131317;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68);
 }
 
-.logo-container {
-    display: flex;
+.brand-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 1.75rem;
+}
+
+.brand-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(145deg, #1d1d24, #111115);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 1.5rem;
+    color: #d4a853;
 }
 
-.logo-icon {
-    width: 40px;
-    height: 40px;
-    color: #00ccff;
-    margin-right: 10px;
+.brand-icon-box svg {
+    width: 16px;
+    height: 16px;
 }
 
-.logo-text {
-    font-size: 2rem;
-    margin: 0;
-    background: linear-gradient(to right, #00ccff, #ff3c78);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+.brand-name {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #f4f4f5;
 }
 
-.loading-animation {
-    display: inline-block;
-    width: 50px;
-    height: 50px;
-    border: 3px solid rgba(255, 255, 255, 0.2);
+.brand-tag {
+    font-size: 0.72rem;
+    color: #71717a;
+    padding-left: 0.5rem;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.loading-ring {
+    width: 42px;
+    height: 42px;
+    margin: 0 auto 1.35rem;
     border-radius: 50%;
-    border-top-color: #00ccff;
-    animation: spin 1s linear infinite;
-    margin-bottom: 20px;
+    border: 2.5px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #d4a853;
+    animation: watch-spin 0.85s linear infinite;
 }
 
-@keyframes spin {
-    to { transform: rotate(360deg); }
+@keyframes watch-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
-.redirect-message {
-    font-size: 1.2rem;
-    margin-bottom: 10px;
-    font-weight: 500;
+.redirect-title {
+    margin: 0 0 0.45rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #f4f4f5;
 }
 
 #redirect-status {
-    font-size: 0.9rem;
-    color: #8599b2;
-    margin-bottom: 1.5rem;
-    height: 20px;
+    min-height: 20px;
+    font-size: 0.84rem;
+    color: #a1a1aa;
+    transition: opacity 0.25s ease;
+    margin-bottom: 1.6rem;
 }
 
-.redirect-hint {
-    font-size: 0.9rem;
-    color: #8599b2;
-    margin-top: 20px;
+.redirect-footer {
+    padding-top: 1.1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 0.8rem;
+    color: #71717a;
 }
 
-.redirect-hint a {
-    color: #00ccff;
+.redirect-footer a {
+    color: #e6be6a;
     text-decoration: none;
     font-weight: 500;
-    transition: all 0.2s ease;
-    padding: 5px 10px;
-    border-radius: 4px;
-    background-color: rgba(0, 204, 255, 0.1);
+    margin-left: 0.2rem;
+    transition: color 0.18s ease;
 }
 
-.redirect-hint a:hover {
-    background-color: rgba(0, 204, 255, 0.2);
+.redirect-footer a:hover {
+    color: #f4d896;
     text-decoration: underline;
-}
-
-/* 移动端优化 */
-@media (max-width: 480px) {
-    .redirect-container {
-        padding: 1.5rem;
-        width: 85%;
-    }
-
-    .logo-icon {
-        width: 30px;
-        height: 30px;
-    }
-
-    .logo-text {
-        font-size: 1.7rem;
-    }
-
-    .loading-animation {
-        width: 40px;
-        height: 40px;
-        margin-bottom: 15px;
-    }
-
-    .redirect-message {
-        font-size: 1rem;
-    }
-
-    #redirect-status {
-        font-size: 0.8rem;
-    }
 }

@@ -217,7 +217,14 @@ function showAdminPasswordModal() {
             const password = document.getElementById('passwordInput').value.trim();
             if (await verifyPassword(password, 'ADMINPASSWORD')) {
                 passwordModal.style.display = 'none';
-                document.getElementById('settingsPanel').classList.add('show');
+                const settingsPanel = document.getElementById('settingsPanel');
+                if (settingsPanel) {
+                    settingsPanel.classList.add('show');
+                    settingsPanel.setAttribute('aria-hidden', 'false');
+                }
+                if (typeof syncDrawerBackdrop === 'function') {
+                    syncDrawerBackdrop();
+                }
             } else {
                 showPasswordError();
             }

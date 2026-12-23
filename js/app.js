@@ -1,96 +1,680 @@
-// 全局变量
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","dyttzy", "bfzy", "ruyi"]'); // 默认选中资源
-let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
+// 首页核心业务逻辑：海报墙引擎、多源聚合检索、详情与选集播放
 
-// 添加当前播放的集数索引
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","dyttzy","bfzy","ruyi"]');
+let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]');
+
 let currentEpisodeIndex = 0;
-// 添加当前视频的所有集数
 let currentEpisodes = [];
-// 添加当前视频的标题
 let currentVideoTitle = '';
-// 全局变量用于倒序状态
 let episodesReversed = false;
+
+// 影片元数据缓存（让特殊源详情弹窗也能展示高清海报与分类年份）
+const videoMetaCache = new Map();
+
+// 搜索结果缓存（用于按片源即时筛选）
+let lastSearchResults = [];
+let activeSearchSourceFilter = 'all';
+
+// 海报墙状态
+const posterWallState = {
+    initialized: false,
+    loading: false,
+    page: 1,
+    category: 'all',
+    source: 'all',
+    items: [],
+    seenKeys: new Set(),
+    heroCandidates: [],
+    heroIndex: 0
+};
+
+const SENSITIVE_TYPE_KEYWORDS = [
+    '伦理片', '伦理', '福利', '里番动漫', '里番', '门事件', '萝莉少女',
+    '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码',
+    '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'
+];
 
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
-    // 初始化API复选框
-    initAPICheckboxes();
-
-    // 初始化自定义API列表
-    renderCustomAPIsList();
-
-    // 初始化显示选中的API数量
-    updateSelectedApiCount();
-
-    // 渲染搜索历史
-    renderSearchHistory();
-
-    // 设置默认API选择（如果是第一次加载）
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        // 默认选中资源
-        selectedAPIs = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
+        selectedAPIs = ['tyyszy', 'bfzy', 'dyttzy', 'ruyi'];
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-
-        // 默认选中过滤开关
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
-
-        // 标记已初始化默认值
         localStorage.setItem('hasInitializedDefaults', 'true');
     }
 
-    // 设置黄色内容过滤器开关初始状态
+    initAPICheckboxes();
+    renderCustomAPIsList();
+    updateSelectedApiCount();
+    renderSearchHistory();
+    renderContinueWatchingShelf();
+
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
     if (yellowFilterToggle) {
-        yellowFilterToggle.checked = localStorage.getItem('yellowFilterEnabled') === 'true';
+        yellowFilterToggle.checked = localStorage.getItem('yellowFilterEnabled') !== 'false';
     }
 
-    // 设置广告过滤开关初始状态
     const adFilterToggle = document.getElementById('adFilterToggle');
     if (adFilterToggle) {
-        adFilterToggle.checked = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
+        adFilterToggle.checked = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false';
     }
 
-    // 设置事件监听器
     setupEventListeners();
+    setTimeout(checkAdultAPIsSelected, 60);
 
-    // 初始检查成人API选中状态
-    setTimeout(checkAdultAPIsSelected, 100);
+    // 填充海报墙片源下拉菜单并启动海报墙
+    syncPosterSourceOptions();
+
+    const isDirectSearchUrl = window.location.pathname.startsWith('/s=') || new URLSearchParams(window.location.search).has('s');
+    if (!isDirectSearchUrl) {
+        tryStartPosterWall();
+    }
+
+    // 密码验证通过后再加载海报墙
+    document.addEventListener('passwordVerified', function () {
+        renderContinueWatchingShelf();
+        if (!posterWallState.initialized) {
+            initPosterWall(true);
+        }
+    });
 });
 
-// 初始化API复选框
+function tryStartPosterWall() {
+    if (window.isPasswordProtected && window.isPasswordVerified) {
+        if (window.isPasswordProtected() && !window.isPasswordVerified()) {
+            renderPosterSkeletons(12);
+            return;
+        }
+    }
+    initPosterWall(true);
+}
+
+// ========================
+// 继续观看模块（首页直达）
+// ========================
+function renderContinueWatchingShelf() {
+    const section = document.getElementById('continueWatchingSection');
+    const grid = document.getElementById('continueWatchingGrid');
+    if (!section || !grid) return;
+
+    const history = typeof getViewingHistory === 'function' ? getViewingHistory() : [];
+    if (!history || history.length === 0) {
+        section.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+    }
+
+    section.classList.remove('hidden');
+    const recentItems = history.slice(0, 4);
+
+    grid.innerHTML = recentItems.map(item => {
+        const safeTitle = escapeHtml(item.title || '未知影片');
+        const sourceLabel = escapeHtml(formatSourceDisplayName(item.sourceName));
+        const epLabel = item.episodeIndex !== undefined ? `第 ${item.episodeIndex + 1} 集` : '继续播放';
+        let percent = 0;
+        let timeLabel = formatTimestamp(item.timestamp);
+
+        if (item.playbackPosition && item.duration && item.duration > 0) {
+            percent = Math.min(98, Math.max(3, Math.round((item.playbackPosition / item.duration) * 100)));
+            timeLabel = `${formatPlaybackTime(item.playbackPosition)} / ${formatPlaybackTime(item.duration)}`;
+        }
+
+        const jsSafeUrl = String(item.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const jsSafeTitle = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+        return `
+            <div class="continue-card group" onclick="playFromHistory('${jsSafeUrl}', '${jsSafeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        <div class="text-sm font-semibold text-[#f4f4f5] truncate group-hover:text-white">${safeTitle}</div>
+                        <div class="text-xs text-[#a1a1aa] mt-0.5 flex items-center gap-1.5">
+                            <span class="text-[#d4a853] font-medium">${epLabel}</span>
+                            <span class="text-[#52525b]">&middot;</span>
+                            <span class="truncate">${sourceLabel}</span>
+                        </div>
+                    </div>
+                    <span class="w-7 h-7 rounded-full bg-white/[0.06] group-hover:bg-[#f4f4f5] group-hover:text-[#09090b] text-[#e4e4e7] flex items-center justify-center flex-shrink-0 transition-colors">
+                        <svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"></path></svg>
+                    </span>
+                </div>
+                <div>
+                    <div class="progress-bar">
+                        <div class="progress-filled" style="width:${percent || 12}%"></div>
+                    </div>
+                    <div class="text-[11px] text-[#71717a] flex justify-between mt-1">
+                        <span>${percent > 0 ? `已观看 ${percent}%` : '上次观看'}</span>
+                        <span class="tabular-nums">${escapeHtml(timeLabel)}</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.renderContinueWatchingShelf = renderContinueWatchingShelf;
+
+// ========================
+// 海报墙核心模块
+// ========================
+function getActivePosterSources() {
+    if (posterWallState.source !== 'all') {
+        return [posterWallState.source];
+    }
+
+    // 从已选片源中筛选非成人源，保证首页海报墙健康稳定
+    const validSelected = selectedAPIs.filter(apiKey => {
+        if (apiKey.startsWith('custom_')) {
+            const info = getCustomApiInfo(apiKey.replace('custom_', ''));
+            return info && !info.isAdult;
+        }
+        return API_SITES[apiKey] && !API_SITES[apiKey].adult;
+    });
+
+    const fallbackPool = ['dyttzy', 'ruyi', 'bfzy', 'tyyszy', 'dbzy'];
+    const pool = validSelected.length > 0 ? validSelected : fallbackPool;
+    return pool.slice(0, 4);
+}
+
+function syncPosterSourceOptions() {
+    const selectEl = document.getElementById('posterSourceSelect');
+    if (!selectEl) return;
+
+    const previous = selectEl.value || 'all';
+    let optionsHtml = `<option value="all">聚合精选片源</option>`;
+
+    selectedAPIs.forEach(apiKey => {
+        if (apiKey.startsWith('custom_')) {
+            const info = getCustomApiInfo(apiKey.replace('custom_', ''));
+            if (info && !info.isAdult) {
+                optionsHtml += `<option value="${escapeHtml(apiKey)}">${escapeHtml(info.name)}</option>`;
+            }
+        } else if (API_SITES[apiKey] && !API_SITES[apiKey].adult) {
+            optionsHtml += `<option value="${escapeHtml(apiKey)}">${escapeHtml(API_SITES[apiKey].name)}</option>`;
+        }
+    });
+
+    selectEl.innerHTML = optionsHtml;
+    const exists = Array.from(selectEl.options).some(opt => opt.value === previous);
+    selectEl.value = exists ? previous : 'all';
+    posterWallState.source = selectEl.value;
+}
+
+function classifyVodCategory(typeName = '', vodName = '') {
+    const text = `${typeName} ${vodName}`.toLowerCase();
+    if (/动漫|动画|番剧|国漫|日漫/.test(text)) return 'anime';
+    if (/综艺|真人秀|脱口秀|晚会|选秀|演唱会/.test(text)) return 'variety';
+    if (/短剧|爽文|微剧|纪录|纪实|纪录片|体育|解说|预告/.test(text)) return 'short';
+    if (/剧|国产|港台|欧美|韩剧|日剧|泰剧|海外|美剧|港剧|台剧|连续|电视/.test(typeName) && !/电影|片$/.test(typeName)) {
+        return 'tv';
+    }
+    if (/片|电影|院线|动作|喜剧|爱情|科幻|恐怖|剧情|战争|悬疑|犯罪|奇幻|冒险|惊悚|灾难/.test(typeName)) {
+        return 'movie';
+    }
+    return 'movie';
+}
+
+function normalizeVodTitleKey(name = '') {
+    return String(name)
+        .trim()
+        .toLowerCase()
+        .replace(/[\s·:：\-—_（）()【】\[\]《》]/g, '');
+}
+
+async function fetchVodFeedFromSource(apiId, page = 1) {
+    let apiBaseUrl = '';
+    let apiName = '';
+
+    if (apiId.startsWith('custom_')) {
+        const customApi = getCustomApiInfo(apiId.replace('custom_', ''));
+        if (!customApi) return [];
+        apiBaseUrl = customApi.url;
+        apiName = customApi.name;
+    } else {
+        if (!API_SITES[apiId]) return [];
+        apiBaseUrl = API_SITES[apiId].api;
+        apiName = API_SITES[apiId].name;
+    }
+
+    const separator = apiBaseUrl.includes('?') ? '&' : '?';
+    const feedUrl = `${apiBaseUrl}${separator}ac=videolist&pg=${page}`;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7500);
+
+    try {
+        const response = await fetch(PROXY_URL + encodeURIComponent(feedUrl), {
+            headers: API_CONFIG.search.headers,
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (!response.ok) return [];
+
+        const data = await response.json();
+        if (!data || !Array.isArray(data.list)) return [];
+
+        return data.list.map(item => ({
+            ...item,
+            source_name: apiName,
+            source_code: apiId,
+            category_group: classifyVodCategory(item.type_name || '', item.vod_name || '')
+        }));
+    } catch (err) {
+        clearTimeout(timeoutId);
+        return [];
+    }
+}
+
+function renderPosterSkeletons(count = 12) {
+    const grid = document.getElementById('posterWallGrid');
+    if (!grid) return;
+    grid.innerHTML = Array.from({ length: count }).map(() => `
+        <div class="poster-skeleton">
+            <div class="poster-skeleton-box"></div>
+            <div class="poster-skeleton-line"></div>
+            <div class="poster-skeleton-line short"></div>
+        </div>
+    `).join('');
+}
+
+async function initPosterWall(reset = true) {
+    if (posterWallState.loading) return;
+    posterWallState.loading = true;
+    posterWallState.initialized = true;
+
+    if (reset) {
+        posterWallState.page = 1;
+        posterWallState.items = [];
+        posterWallState.seenKeys.clear();
+        renderPosterSkeletons(12);
+    }
+
+    const loadMoreBtn = document.getElementById('posterLoadMoreBtn');
+    if (loadMoreBtn) {
+        loadMoreBtn.disabled = true;
+        loadMoreBtn.textContent = '正在加载影片...';
+    }
+
+    try {
+        await fetchAndMergePosterPage(posterWallState.page);
+
+        // 若当前选中的细分分类结果偏少，自动补抓下一页丰富片单
+        const filteredCount = getFilteredPosterItems().length;
+        if (posterWallState.category !== 'all' && filteredCount < 12) {
+            posterWallState.page += 1;
+            await fetchAndMergePosterPage(posterWallState.page);
+        }
+
+        updateHeroSpotlightCandidates();
+        renderPosterWallGrid();
+        updateSiteStatus(posterWallState.items.length > 0);
+    } finally {
+        posterWallState.loading = false;
+        if (loadMoreBtn) {
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = '加载更多影片';
+        }
+    }
+}
+
+async function fetchAndMergePosterPage(page) {
+    const sources = getActivePosterSources();
+    const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') !== 'false';
+
+    const settled = await Promise.allSettled(
+        sources.map(src => fetchVodFeedFromSource(src, page))
+    );
+
+    const sourceLists = settled
+        .filter(r => r.status === 'fulfilled' && Array.isArray(r.value) && r.value.length > 0)
+        .map(r => r.value);
+
+    // 交错合并多源结果，确保首页呈现多元片单而非单一站点刷屏
+    const interleaved = [];
+    const maxLen = Math.max(0, ...sourceLists.map(l => l.length));
+    for (let i = 0; i < maxLen; i++) {
+        for (let s = 0; s < sourceLists.length; s++) {
+            if (sourceLists[s][i]) {
+                interleaved.push(sourceLists[s][i]);
+            }
+        }
+    }
+
+    interleaved.forEach(item => {
+        if (!item || !item.vod_name || !item.vod_id) return;
+
+        const typeName = String(item.type_name || '');
+        if (yellowFilterEnabled && SENSITIVE_TYPE_KEYWORDS.some(k => typeName.includes(k))) {
+            return;
+        }
+
+        // 缓存元数据供详情框读取
+        cacheVideoMeta(item);
+
+        const normKey = normalizeVodTitleKey(item.vod_name);
+        if (!normKey) return;
+
+        const hasValidPic = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
+
+        if (posterWallState.seenKeys.has(normKey)) {
+            // 如果之前收录的同名条目没有封面而新条目有封面，则升级封面信息
+            if (hasValidPic) {
+                const existing = posterWallState.items.find(x => normalizeVodTitleKey(x.vod_name) === normKey);
+                if (existing && (!existing.vod_pic || !/^https?:\/\//i.test(existing.vod_pic))) {
+                    existing.vod_pic = item.vod_pic;
+                }
+            }
+            return;
+        }
+
+        posterWallState.seenKeys.add(normKey);
+        posterWallState.items.push(item);
+    });
+
+    // 优先排布带有效海报封面的影片
+    posterWallState.items.sort((a, b) => {
+        const aHasPic = typeof a.vod_pic === 'string' && /^https?:\/\//i.test(a.vod_pic) ? 1 : 0;
+        const bHasPic = typeof b.vod_pic === 'string' && /^https?:\/\//i.test(b.vod_pic) ? 1 : 0;
+        return bHasPic - aHasPic;
+    });
+}
+
+function cacheVideoMeta(item) {
+    if (!item || !item.vod_id || !item.source_code) return;
+    const key = `${item.source_code}_${String(item.vod_id).replace(/[^\w-]/g, '')}`;
+    videoMetaCache.set(key, {
+        cover: item.vod_pic || '',
+        type: item.type_name || '',
+        year: item.vod_year || '',
+        area: item.vod_area || '',
+        actor: item.vod_actor || '',
+        director: item.vod_director || '',
+        remarks: item.vod_remarks || '',
+        desc: item.vod_content || item.vod_blurb || '',
+        source_name: item.source_name || ''
+    });
+}
+
+function getFilteredPosterItems() {
+    if (posterWallState.category === 'all') {
+        return posterWallState.items;
+    }
+    return posterWallState.items.filter(item => item.category_group === posterWallState.category);
+}
+
+function updateHeroSpotlightCandidates() {
+    const withCover = posterWallState.items.filter(
+        item => typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic)
+    );
+    posterWallState.heroCandidates = withCover.slice(0, 10);
+    if (posterWallState.heroIndex >= posterWallState.heroCandidates.length) {
+        posterWallState.heroIndex = 0;
+    }
+    renderHeroSpotlight();
+}
+
+function renderHeroSpotlight() {
+    const heroEl = document.getElementById('heroSpotlight');
+    if (!heroEl) return;
+
+    const candidates = posterWallState.heroCandidates;
+    if (!candidates || candidates.length === 0) {
+        heroEl.classList.add('hidden');
+        return;
+    }
+
+    const featured = candidates[posterWallState.heroIndex] || candidates[0];
+    heroEl.classList.remove('hidden');
+
+    const backdropEl = document.getElementById('heroBackdrop');
+    const titleEl = document.getElementById('heroTitle');
+    const metaEl = document.getElementById('heroMeta');
+    const descEl = document.getElementById('heroDesc');
+    const posterWrap = document.getElementById('heroPosterWrap');
+    const playBtn = document.getElementById('heroPlayBtn');
+
+    if (backdropEl && featured.vod_pic) {
+        backdropEl.style.backgroundImage = `url("${featured.vod_pic.replace(/"/g, '')}")`;
+    }
+
+    if (titleEl) {
+        titleEl.textContent = featured.vod_name || '精选影片';
+    }
+
+    if (metaEl) {
+        const pills = [];
+        if (featured.type_name) pills.push(`<span class="hero-pill">${escapeHtml(featured.type_name)}</span>`);
+        if (featured.vod_year) pills.push(`<span class="hero-pill">${escapeHtml(featured.vod_year)}</span>`);
+        if (featured.vod_remarks) pills.push(`<span class="hero-pill !text-[#d4a853] !border-[#d4a853]/30">${escapeHtml(featured.vod_remarks)}</span>`);
+        if (featured.source_name) pills.push(`<span class="text-xs text-[#a1a1aa]">片源：${escapeHtml(featured.source_name)}</span>`);
+        metaEl.innerHTML = pills.join('');
+    }
+
+    if (descEl) {
+        const rawDesc = (featured.vod_content || featured.vod_blurb || featured.vod_actor || '').replace(/<[^>]+>/g, '').trim();
+        descEl.textContent = rawDesc || '点击查看完整剧集列表与多线路高清播放源。';
+    }
+
+    if (posterWrap) {
+        const safeName = escapeHtml(featured.vod_name || '');
+        posterWrap.innerHTML = `
+            <img src="${escapeHtml(featured.vod_pic)}"
+                 alt="${safeName}"
+                 data-title="${safeName}"
+                 referrerpolicy="no-referrer"
+                 class="w-full h-full object-cover cursor-pointer"
+                 onerror="handlePosterImgError(this)">
+        `;
+        const safeId = String(featured.vod_id || '').replace(/[^\w-]/g, '');
+        posterWrap.onclick = () => showDetails(safeId, featured.vod_name || '', featured.source_code || '');
+    }
+
+    if (playBtn) {
+        const safeId = String(featured.vod_id || '').replace(/[^\w-]/g, '');
+        playBtn.onclick = () => showDetails(safeId, featured.vod_name || '', featured.source_code || '');
+    }
+}
+
+function cycleHeroSpotlight() {
+    if (!posterWallState.heroCandidates.length) return;
+    posterWallState.heroIndex = (posterWallState.heroIndex + 1) % posterWallState.heroCandidates.length;
+    renderHeroSpotlight();
+}
+
+// 构建统一 2:3 电影海报卡片 HTML
+function createPosterCardHtml(item, options = {}) {
+    const safeId = item.vod_id ? String(item.vod_id).replace(/[^\w-]/g, '') : '';
+    const rawName = String(item.vod_name || '未命名影片');
+    const safeName = escapeHtml(rawName);
+    const jsSafeName = rawName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const sourceCode = String(item.source_code || '').replace(/[^\w-]/g, '');
+    const safeSourceName = escapeHtml(item.source_name || '');
+    const safeType = escapeHtml(item.type_name || '');
+    const safeYear = escapeHtml(item.vod_year || '');
+    const safeRemarks = escapeHtml(item.vod_remarks || '');
+    const hasCover = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
+    const apiUrlAttr = item.api_url ? `data-api-url="${escapeHtml(item.api_url)}"` : '';
+
+    const subParts = [];
+    if (safeType) subParts.push(safeType);
+    if (safeYear && !/^\d{4}$/.test(safeType)) subParts.push(safeYear);
+    if (!subParts.length && safeSourceName) subParts.push(safeSourceName);
+
+    return `
+        <article class="poster-card" onclick="showDetails('${safeId}','${jsSafeName}','${sourceCode}')" ${apiUrlAttr}>
+            <div class="poster-frame">
+                ${hasCover ? `
+                    <img src="${escapeHtml(item.vod_pic)}"
+                         alt="${safeName}"
+                         data-title="${safeName}"
+                         referrerpolicy="no-referrer"
+                         loading="lazy"
+                         class="poster-img"
+                         onerror="handlePosterImgError(this)">
+                ` : `
+                    <div class="poster-fallback">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="1.6"></rect>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"></path>
+                        </svg>
+                        <div class="poster-fallback-title">${safeName}</div>
+                    </div>
+                `}
+                <div class="poster-scrim"></div>
+                ${options.showSource && safeSourceName ? `<span class="poster-badge-top">${safeSourceName}</span>` : ''}
+                ${(safeRemarks || safeYear) ? `
+                    <div class="poster-badge-bottom">
+                        <span class="poster-remarks">${safeRemarks || ''}</span>
+                        ${/^\d{4}$/.test(safeYear) ? `<span class="poster-year-tag">${safeYear}</span>` : ''}
+                    </div>
+                ` : ''}
+                <div class="poster-hover-play">
+                    <span class="poster-play-circle">
+                        <svg class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M8 5.14v14l11-7-11-7z"></path>
+                        </svg>
+                    </span>
+                </div>
+            </div>
+            <div class="poster-meta">
+                <h3 class="poster-title" title="${safeName}">${safeName}</h3>
+                <p class="poster-sub">${subParts.join(' &middot; ') || '在线片源'}</p>
+            </div>
+        </article>
+    `;
+}
+
+function renderPosterWallGrid() {
+    const grid = document.getElementById('posterWallGrid');
+    const loadMoreWrap = document.getElementById('posterLoadMoreWrap');
+    if (!grid) return;
+
+    const list = getFilteredPosterItems();
+
+    if (!list || list.length === 0) {
+        grid.innerHTML = `
+            <div class="col-span-full py-16 text-center bg-[#131317] border border-white/[0.06] rounded-2xl">
+                <svg class="mx-auto w-10 h-10 text-[#52525b] mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="1.6"></rect>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M9 10h6M9 14h4"></path>
+                </svg>
+                <p class="text-sm font-medium text-[#e4e4e7]">当前分类下暂未获取到海报数据</p>
+                <p class="text-xs text-[#71717a] mt-1 mb-4">可点击下方加载更多或切换右上角数据源重试</p>
+                <button type="button" onclick="refreshPosterWall()" class="btn-secondary !text-xs">重新拉取片单</button>
+            </div>
+        `;
+        if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
+        return;
+    }
+
+    grid.innerHTML = list.map(item => createPosterCardHtml(item, { showSource: true })).join('');
+    if (loadMoreWrap) {
+        loadMoreWrap.classList.remove('hidden');
+    }
+}
+
+async function switchPosterCategory(category) {
+    posterWallState.category = category;
+    document.querySelectorAll('#posterCategoryTabs .category-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.category === category);
+    });
+
+    const currentFiltered = getFilteredPosterItems();
+    if (category !== 'all' && currentFiltered.length < 10 && !posterWallState.loading) {
+        posterWallState.loading = true;
+        renderPosterSkeletons(6);
+        try {
+            posterWallState.page += 1;
+            await fetchAndMergePosterPage(posterWallState.page);
+        } finally {
+            posterWallState.loading = false;
+        }
+    }
+    renderPosterWallGrid();
+}
+
+function handlePosterSourceChange(sourceVal) {
+    posterWallState.source = sourceVal || 'all';
+    initPosterWall(true);
+}
+
+async function refreshPosterWall() {
+    if (posterWallState.loading) return;
+    const icon = document.getElementById('posterRefreshIcon');
+    if (icon) {
+        icon.style.transform = 'rotate(360deg)';
+        setTimeout(() => { icon.style.transform = ''; }, 520);
+    }
+    const nextStartPage = (posterWallState.page % 5) + 1;
+    posterWallState.loading = true;
+    posterWallState.page = nextStartPage;
+    posterWallState.items = [];
+    posterWallState.seenKeys.clear();
+    renderPosterSkeletons(12);
+
+    try {
+        await fetchAndMergePosterPage(posterWallState.page);
+        updateHeroSpotlightCandidates();
+        renderPosterWallGrid();
+    } finally {
+        posterWallState.loading = false;
+    }
+}
+
+async function loadMorePosters() {
+    if (posterWallState.loading) return;
+    posterWallState.loading = true;
+    const loadMoreBtn = document.getElementById('posterLoadMoreBtn');
+    if (loadMoreBtn) {
+        loadMoreBtn.disabled = true;
+        loadMoreBtn.textContent = '正在加载更多...';
+    }
+
+    try {
+        posterWallState.page += 1;
+        await fetchAndMergePosterPage(posterWallState.page);
+        renderPosterWallGrid();
+    } finally {
+        posterWallState.loading = false;
+        if (loadMoreBtn) {
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = '加载更多影片';
+        }
+    }
+}
+
+// ========================
+// 数据源与自定义 API 设置
+// ========================
 function initAPICheckboxes() {
     const container = document.getElementById('apiCheckboxes');
+    if (!container) return;
     container.innerHTML = '';
 
-    // 添加普通API组标题
     const normaldiv = document.createElement('div');
     normaldiv.id = 'normaldiv';
     normaldiv.className = 'grid grid-cols-2 gap-2';
     const normalTitle = document.createElement('div');
     normalTitle.className = 'api-group-title';
-    normalTitle.textContent = '普通资源';
+    normalTitle.textContent = '常规影视资源';
     normaldiv.appendChild(normalTitle);
 
-    // 创建普通API源的复选框
     Object.keys(API_SITES).forEach(apiKey => {
         const api = API_SITES[apiKey];
-        if (api.adult) return; // 跳过成人内容API，稍后添加
+        if (api.adult) return;
 
         const checked = selectedAPIs.includes(apiKey);
-
         const checkbox = document.createElement('div');
-        checkbox.className = 'flex items-center';
+        checkbox.className = 'flex items-center py-0.5';
         checkbox.innerHTML = `
-            <input type="checkbox" id="api_${apiKey}" 
-                   class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
-                   ${checked ? 'checked' : ''} 
+            <input type="checkbox" id="api_${apiKey}"
+                   class="form-checkbox"
+                   ${checked ? 'checked' : ''}
                    data-api="${apiKey}">
-            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${api.name}</label>
+            <label for="api_${apiKey}" class="ml-2 text-xs text-[#d4d4d8] truncate cursor-pointer select-none">${escapeHtml(api.name)}</label>
         `;
         normaldiv.appendChild(checkbox);
 
-        // 添加事件监听器
         checkbox.querySelector('input').addEventListener('change', function () {
             updateSelectedAPIs();
             checkAdultAPIsSelected();
@@ -98,51 +682,47 @@ function initAPICheckboxes() {
     });
     container.appendChild(normaldiv);
 
-    // 添加成人API列表
     addAdultAPI();
-
-    // 初始检查成人内容状态
     checkAdultAPIsSelected();
 }
 
-// 添加成人API列表
 function addAdultAPI() {
-    // 仅在隐藏设置为false时添加成人API组
     if (!HIDE_BUILTIN_ADULT_APIS && (localStorage.getItem('yellowFilterEnabled') === 'false')) {
         const container = document.getElementById('apiCheckboxes');
+        if (!container) return;
 
-        // 添加成人API组标题
+        const existing = document.getElementById('adultdiv');
+        if (existing) existing.remove();
+
+        const adultKeys = Object.keys(API_SITES).filter(k => API_SITES[k].adult);
+        if (adultKeys.length === 0) return;
+
         const adultdiv = document.createElement('div');
         adultdiv.id = 'adultdiv';
-        adultdiv.className = 'grid grid-cols-2 gap-2';
+        adultdiv.className = 'grid grid-cols-2 gap-2 mt-2';
         const adultTitle = document.createElement('div');
         adultTitle.className = 'api-group-title adult';
-        adultTitle.innerHTML = `黄色资源采集站 <span class="adult-warning">
+        adultTitle.innerHTML = `成人采集源 <span class="adult-warning">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
         </span>`;
         adultdiv.appendChild(adultTitle);
 
-        // 创建成人API源的复选框
-        Object.keys(API_SITES).forEach(apiKey => {
+        adultKeys.forEach(apiKey => {
             const api = API_SITES[apiKey];
-            if (!api.adult) return; // 仅添加成人内容API
-
             const checked = selectedAPIs.includes(apiKey);
-
             const checkbox = document.createElement('div');
-            checkbox.className = 'flex items-center';
+            checkbox.className = 'flex items-center py-0.5';
             checkbox.innerHTML = `
-                <input type="checkbox" id="api_${apiKey}" 
-                       class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333] api-adult" 
-                       ${checked ? 'checked' : ''} 
+                <input type="checkbox" id="api_${apiKey}"
+                       class="form-checkbox api-adult"
+                       ${checked ? 'checked' : ''}
                        data-api="${apiKey}">
-                <label for="api_${apiKey}" class="ml-1 text-xs text-pink-400 truncate">${api.name}</label>
+                <label for="api_${apiKey}" class="ml-2 text-xs text-red-300 truncate cursor-pointer select-none">${escapeHtml(api.name)}</label>
             `;
             adultdiv.appendChild(checkbox);
 
-            // 添加事件监听器
             checkbox.querySelector('input').addEventListener('change', function () {
                 updateSelectedAPIs();
                 checkAdultAPIsSelected();
@@ -152,92 +732,75 @@ function addAdultAPI() {
     }
 }
 
-// 检查是否有成人API被选中
 function checkAdultAPIsSelected() {
-    // 查找所有内置成人API复选框
     const adultBuiltinCheckboxes = document.querySelectorAll('#apiCheckboxes .api-adult:checked');
-
-    // 查找所有自定义成人API复选框
     const customApiCheckboxes = document.querySelectorAll('#customApisList .api-adult:checked');
-
     const hasAdultSelected = adultBuiltinCheckboxes.length > 0 || customApiCheckboxes.length > 0;
 
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
+    if (!yellowFilterToggle) return;
     const yellowFilterContainer = yellowFilterToggle.closest('div').parentNode;
-    const filterDescription = yellowFilterContainer.querySelector('p.filter-description');
+    const filterDescription = yellowFilterContainer ? yellowFilterContainer.querySelector('p.filter-description') : null;
 
-    // 如果选择了成人API，禁用黄色内容过滤器
     if (hasAdultSelected) {
         yellowFilterToggle.checked = false;
         yellowFilterToggle.disabled = true;
         localStorage.setItem('yellowFilterEnabled', 'false');
-
-        // 添加禁用样式
-        yellowFilterContainer.classList.add('filter-disabled');
-
-        // 修改描述文字
+        if (yellowFilterContainer) yellowFilterContainer.classList.add('filter-disabled');
         if (filterDescription) {
-            filterDescription.innerHTML = '<strong class="text-pink-300">选中黄色资源站时无法启用此过滤</strong>';
-        }
-
-        // 移除提示信息（如果存在）
-        const existingTooltip = yellowFilterContainer.querySelector('.filter-tooltip');
-        if (existingTooltip) {
-            existingTooltip.remove();
+            filterDescription.textContent = '已启用成人采集源时无法开启敏感分类过滤';
         }
     } else {
-        // 启用黄色内容过滤器
         yellowFilterToggle.disabled = false;
-        yellowFilterContainer.classList.remove('filter-disabled');
-
-        // 恢复原来的描述文字
+        if (yellowFilterContainer) yellowFilterContainer.classList.remove('filter-disabled');
         if (filterDescription) {
-            filterDescription.innerHTML = '过滤"伦理片"等黄色内容';
-        }
-
-        // 移除提示信息
-        const existingTooltip = yellowFilterContainer.querySelector('.filter-tooltip');
-        if (existingTooltip) {
-            existingTooltip.remove();
+            filterDescription.textContent = '自动屏蔽伦理与违规分类条目';
         }
     }
 }
 
-// 渲染自定义API列表
 function renderCustomAPIsList() {
     const container = document.getElementById('customApisList');
     if (!container) return;
 
     if (customAPIs.length === 0) {
-        container.innerHTML = '<p class="text-xs text-gray-500 text-center my-2">未添加自定义API</p>';
+        container.innerHTML = '<p class="text-xs text-[#71717a] text-center py-3">暂未添加自定义接口</p>';
         return;
     }
 
     container.innerHTML = '';
     customAPIs.forEach((api, index) => {
         const apiItem = document.createElement('div');
-        apiItem.className = 'flex items-center justify-between p-1 mb-1 bg-[#222] rounded';
-        const textColorClass = api.isAdult ? 'text-pink-400' : 'text-white';
-        const adultTag = api.isAdult ? '<span class="text-xs text-pink-400 mr-1">(18+)</span>' : '';
-        // 新增 detail 地址显示
-        const detailLine = api.detail ? `<div class="text-xs text-gray-400 truncate">detail: ${api.detail}</div>` : '';
+        apiItem.className = 'flex items-center justify-between p-2 bg-[#0d0d10] border border-white/[0.05] rounded-lg';
+        const textColorClass = api.isAdult ? 'text-red-300' : 'text-[#e4e4e7]';
+        const adultTag = api.isAdult ? '<span class="text-[11px] text-red-400 mr-1">[18+]</span>' : '';
+        const detailLine = api.detail ? `<div class="text-[11px] text-[#71717a] truncate">详情：${escapeHtml(api.detail)}</div>` : '';
+
         apiItem.innerHTML = `
-            <div class="flex items-center flex-1 min-w-0">
-                <input type="checkbox" id="custom_api_${index}" 
-                       class="form-checkbox h-3 w-3 text-blue-600 mr-1 ${api.isAdult ? 'api-adult' : ''}" 
-                       ${selectedAPIs.includes('custom_' + index) ? 'checked' : ''} 
+            <div class="flex items-center flex-1 min-w-0 gap-2">
+                <input type="checkbox" id="custom_api_${index}"
+                       class="form-checkbox ${api.isAdult ? 'api-adult' : ''}"
+                       ${selectedAPIs.includes('custom_' + index) ? 'checked' : ''}
                        data-custom-index="${index}">
                 <div class="flex-1 min-w-0">
                     <div class="text-xs font-medium ${textColorClass} truncate">
-                        ${adultTag}${api.name}
+                        ${adultTag}${escapeHtml(api.name)}
                     </div>
-                    <div class="text-xs text-gray-500 truncate">${api.url}</div>
+                    <div class="text-[11px] text-[#71717a] truncate">${escapeHtml(api.url)}</div>
                     ${detailLine}
                 </div>
             </div>
-            <div class="flex items-center">
-                <button class="text-blue-500 hover:text-blue-700 text-xs px-1" onclick="editCustomApi(${index})">✎</button>
-                <button class="text-red-500 hover:text-red-700 text-xs px-1" onclick="removeCustomApi(${index})">✕</button>
+            <div class="flex items-center gap-1 ml-2 flex-shrink-0">
+                <button type="button" class="p-1 text-[#a1a1aa] hover:text-[#f4f4f5] rounded hover:bg-white/[0.06] transition-colors" onclick="editCustomApi(${index})" title="编辑接口" aria-label="编辑接口">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                    </svg>
+                </button>
+                <button type="button" class="p-1 text-[#a1a1aa] hover:text-red-400 rounded hover:bg-white/[0.06] transition-colors" onclick="removeCustomApi(${index})" title="移除接口" aria-label="移除接口">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
             </div>
         `;
         container.appendChild(apiItem);
@@ -248,7 +811,6 @@ function renderCustomAPIsList() {
     });
 }
 
-// 编辑自定义API
 function editCustomApi(index) {
     if (index < 0 || index >= customAPIs.length) return;
     const api = customAPIs[index];
@@ -257,111 +819,98 @@ function editCustomApi(index) {
     document.getElementById('customApiDetail').value = api.detail || '';
     const isAdultInput = document.getElementById('customApiIsAdult');
     if (isAdultInput) isAdultInput.checked = api.isAdult || false;
+
     const form = document.getElementById('addCustomApiForm');
     if (form) {
         form.classList.remove('hidden');
         const buttonContainer = form.querySelector('div:last-child');
         buttonContainer.innerHTML = `
-            <button onclick="updateCustomApi(${index})" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">更新</button>
-            <button onclick="cancelEditCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
+            <button type="button" onclick="updateCustomApi(${index})" class="btn-primary !py-1.5 !px-3 !text-xs">保存修改</button>
+            <button type="button" onclick="cancelEditCustomApi()" class="btn-secondary !py-1.5 !px-3 !text-xs">取消</button>
         `;
     }
 }
 
-// 更新自定义API
 function updateCustomApi(index) {
     if (index < 0 || index >= customAPIs.length) return;
     const nameInput = document.getElementById('customApiName');
     const urlInput = document.getElementById('customApiUrl');
     const detailInput = document.getElementById('customApiDetail');
     const isAdultInput = document.getElementById('customApiIsAdult');
+
     const name = nameInput.value.trim();
     let url = urlInput.value.trim();
     const detail = detailInput ? detailInput.value.trim() : '';
     const isAdult = isAdultInput ? isAdultInput.checked : false;
+
     if (!name || !url) {
-        showToast('请输入API名称和链接', 'warning');
+        showToast('请填写接口名称与完整地址', 'warning');
         return;
     }
     if (!/^https?:\/\/.+/.test(url)) {
-        showToast('API链接格式不正确，需以http://或https://开头', 'warning');
+        showToast('接口地址须以 http:// 或 https:// 开头', 'warning');
         return;
     }
     if (url.endsWith('/')) url = url.slice(0, -1);
-    // 保存 detail 字段
+
     customAPIs[index] = { name, url, detail, isAdult };
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
     renderCustomAPIsList();
+    syncPosterSourceOptions();
     checkAdultAPIsSelected();
     restoreAddCustomApiButtons();
+
     nameInput.value = '';
     urlInput.value = '';
     if (detailInput) detailInput.value = '';
     if (isAdultInput) isAdultInput.checked = false;
     document.getElementById('addCustomApiForm').classList.add('hidden');
-    showToast('已更新自定义API: ' + name, 'success');
+    showToast('已更新自定义接口：' + name, 'success');
 }
 
-// 取消编辑自定义API
 function cancelEditCustomApi() {
-    // 清空表单
     document.getElementById('customApiName').value = '';
     document.getElementById('customApiUrl').value = '';
     document.getElementById('customApiDetail').value = '';
     const isAdultInput = document.getElementById('customApiIsAdult');
     if (isAdultInput) isAdultInput.checked = false;
-
-    // 隐藏表单
     document.getElementById('addCustomApiForm').classList.add('hidden');
-
-    // 恢复添加按钮
     restoreAddCustomApiButtons();
 }
 
-// 恢复自定义API添加按钮
 function restoreAddCustomApiButtons() {
     const form = document.getElementById('addCustomApiForm');
+    if (!form) return;
     const buttonContainer = form.querySelector('div:last-child');
     buttonContainer.innerHTML = `
-        <button onclick="addCustomApi()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">添加</button>
-        <button onclick="cancelAddCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
+        <button type="button" onclick="addCustomApi()" class="btn-primary !py-1.5 !px-3 !text-xs">添加</button>
+        <button type="button" onclick="cancelAddCustomApi()" class="btn-secondary !py-1.5 !px-3 !text-xs">取消</button>
     `;
 }
 
-// 更新选中的API列表
 function updateSelectedAPIs() {
-    // 获取所有内置API复选框
     const builtInApiCheckboxes = document.querySelectorAll('#apiCheckboxes input:checked');
-
-    // 获取选中的内置API
     const builtInApis = Array.from(builtInApiCheckboxes).map(input => input.dataset.api);
 
-    // 获取选中的自定义API
     const customApiCheckboxes = document.querySelectorAll('#customApisList input:checked');
     const customApiIndices = Array.from(customApiCheckboxes).map(input => 'custom_' + input.dataset.customIndex);
 
-    // 合并内置和自定义API
     selectedAPIs = [...builtInApis, ...customApiIndices];
-
-    // 保存到localStorage
     localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
 
-    // 更新显示选中的API数量
     updateSelectedApiCount();
+    syncPosterSourceOptions();
 }
 
-// 更新选中的API数量显示
 function updateSelectedApiCount() {
     const countEl = document.getElementById('selectedApiCount');
-    if (countEl) {
-        countEl.textContent = selectedAPIs.length;
-    }
+    if (countEl) countEl.textContent = selectedAPIs.length;
+    const headerBadge = document.getElementById('headerApiBadge');
+    if (headerBadge) headerBadge.textContent = selectedAPIs.length;
 }
 
-// 全选或取消全选API
 function selectAllAPIs(selectAll = true, excludeAdult = false) {
     const checkboxes = document.querySelectorAll('#apiCheckboxes input[type="checkbox"]');
-
     checkboxes.forEach(checkbox => {
         if (excludeAdult && checkbox.classList.contains('api-adult')) {
             checkbox.checked = false;
@@ -369,20 +918,15 @@ function selectAllAPIs(selectAll = true, excludeAdult = false) {
             checkbox.checked = selectAll;
         }
     });
-
     updateSelectedAPIs();
     checkAdultAPIsSelected();
 }
 
-// 显示添加自定义API表单
 function showAddCustomApiForm() {
     const form = document.getElementById('addCustomApiForm');
-    if (form) {
-        form.classList.remove('hidden');
-    }
+    if (form) form.classList.remove('hidden');
 }
 
-// 取消添加自定义API - 修改函数来重用恢复按钮逻辑
 function cancelAddCustomApi() {
     const form = document.getElementById('addCustomApiForm');
     if (form) {
@@ -392,104 +936,85 @@ function cancelAddCustomApi() {
         document.getElementById('customApiDetail').value = '';
         const isAdultInput = document.getElementById('customApiIsAdult');
         if (isAdultInput) isAdultInput.checked = false;
-
-        // 确保按钮是添加按钮
         restoreAddCustomApiButtons();
     }
 }
 
-// 添加自定义API
 function addCustomApi() {
     const nameInput = document.getElementById('customApiName');
     const urlInput = document.getElementById('customApiUrl');
     const detailInput = document.getElementById('customApiDetail');
     const isAdultInput = document.getElementById('customApiIsAdult');
+
     const name = nameInput.value.trim();
     let url = urlInput.value.trim();
     const detail = detailInput ? detailInput.value.trim() : '';
     const isAdult = isAdultInput ? isAdultInput.checked : false;
+
     if (!name || !url) {
-        showToast('请输入API名称和链接', 'warning');
+        showToast('请填写接口名称与地址', 'warning');
         return;
     }
     if (!/^https?:\/\/.+/.test(url)) {
-        showToast('API链接格式不正确，需以http://或https://开头', 'warning');
+        showToast('接口地址须以 http:// 或 https:// 开头', 'warning');
         return;
     }
-    if (url.endsWith('/')) {
-        url = url.slice(0, -1);
-    }
-    // 保存 detail 字段
+    if (url.endsWith('/')) url = url.slice(0, -1);
+
     customAPIs.push({ name, url, detail, isAdult });
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
     const newApiIndex = customAPIs.length - 1;
     selectedAPIs.push('custom_' + newApiIndex);
     localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
 
-    // 重新渲染自定义API列表
     renderCustomAPIsList();
     updateSelectedApiCount();
+    syncPosterSourceOptions();
     checkAdultAPIsSelected();
+
     nameInput.value = '';
     urlInput.value = '';
     if (detailInput) detailInput.value = '';
     if (isAdultInput) isAdultInput.checked = false;
     document.getElementById('addCustomApiForm').classList.add('hidden');
-    showToast('已添加自定义API: ' + name, 'success');
+    showToast('已添加自定义接口：' + name, 'success');
 }
 
-// 移除自定义API
 function removeCustomApi(index) {
     if (index < 0 || index >= customAPIs.length) return;
-
     const apiName = customAPIs[index].name;
-
-    // 从列表中移除API
     customAPIs.splice(index, 1);
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
 
-    // 从选中列表中移除此API
     const customApiId = 'custom_' + index;
     selectedAPIs = selectedAPIs.filter(id => id !== customApiId);
-
-    // 更新大于此索引的自定义API索引
     selectedAPIs = selectedAPIs.map(id => {
         if (id.startsWith('custom_')) {
-            const currentIndex = parseInt(id.replace('custom_', ''));
-            if (currentIndex > index) {
-                return 'custom_' + (currentIndex - 1);
-            }
+            const currentIndex = parseInt(id.replace('custom_', ''), 10);
+            if (currentIndex > index) return 'custom_' + (currentIndex - 1);
         }
         return id;
     });
-
     localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
 
-    // 重新渲染自定义API列表
     renderCustomAPIsList();
-
-    // 更新选中的API数量
     updateSelectedApiCount();
-
-    // 重新检查成人API选中状态
+    syncPosterSourceOptions();
     checkAdultAPIsSelected();
-
-    showToast('已移除自定义API: ' + apiName, 'info');
+    showToast('已移除接口：' + apiName, 'info');
 }
 
 function toggleSettings(e) {
     const settingsPanel = document.getElementById('settingsPanel');
     if (!settingsPanel) return;
 
-    // 检查是否有管理员密码
-    const hasAdminPassword = window.__ENV__?.ADMINPASSWORD && 
-                           window.__ENV__.ADMINPASSWORD.length === 64 && 
-                           !/^0+$/.test(window.__ENV__.ADMINPASSWORD);
+    const hasAdminPassword = window.__ENV__?.ADMINPASSWORD &&
+        window.__ENV__.ADMINPASSWORD.length === 64 &&
+        !/^0+$/.test(window.__ENV__.ADMINPASSWORD);
 
     if (settingsPanel.classList.contains('show')) {
         settingsPanel.classList.remove('show');
     } else {
-        // 只有设置了管理员密码且未验证时才拦截
         if (hasAdminPassword && !isAdminVerified()) {
             if (e) {
                 e.preventDefault();
@@ -499,13 +1024,13 @@ function toggleSettings(e) {
             return;
         }
         settingsPanel.classList.add('show');
-
-        // 打开设置面板时关闭历史记录面板
         const historyPanel = document.getElementById('historyPanel');
         if (historyPanel && historyPanel.classList.contains('show')) {
             historyPanel.classList.remove('show');
         }
     }
+
+    syncDrawerBackdrop();
 
     if (e) {
         e.preventDefault();
@@ -513,60 +1038,50 @@ function toggleSettings(e) {
     }
 }
 
-// 设置事件监听器
 function setupEventListeners() {
-    // 回车搜索
-    document.getElementById('searchInput').addEventListener('keypress', function (e) {
-        if (e.key === 'Enter') {
-            search();
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) {
+        searchInput.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') search();
+        });
+    }
+
+    // ESC 快捷键关闭弹窗与抽屉
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('modal');
+            if (modal && !modal.classList.contains('hidden')) {
+                closeModal();
+                return;
+            }
+            closeAllDrawers();
         }
     });
 
-    // 点击外部关闭设置面板和历史记录面板
-    document.addEventListener('click', function (e) {
-        // 关闭设置面板
-        const settingsPanel = document.querySelector('#settingsPanel.show');
-        const settingsButton = document.querySelector('#settingsPanel .close-btn');
+    // 点击详情遮罩空白处关闭弹窗
+    const modal = document.getElementById('modal');
+    if (modal) {
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) closeModal();
+        });
+    }
 
-        if (settingsPanel && settingsButton &&
-            !settingsPanel.contains(e.target) &&
-            !settingsButton.contains(e.target)) {
-            settingsPanel.classList.remove('show');
-        }
-
-        // 关闭历史记录面板
-        const historyPanel = document.querySelector('#historyPanel.show');
-        const historyButton = document.querySelector('#historyPanel .close-btn');
-
-        if (historyPanel && historyButton &&
-            !historyPanel.contains(e.target) &&
-            !historyButton.contains(e.target)) {
-            historyPanel.classList.remove('show');
-        }
-    });
-
-    // 黄色内容过滤开关事件绑定
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
     if (yellowFilterToggle) {
         yellowFilterToggle.addEventListener('change', function (e) {
             localStorage.setItem('yellowFilterEnabled', e.target.checked);
-
-            // 控制黄色内容接口的显示状态
             const adultdiv = document.getElementById('adultdiv');
             if (adultdiv) {
-                if (e.target.checked === true) {
-                    adultdiv.style.display = 'none';
-                } else if (e.target.checked === false) {
-                    adultdiv.style.display = ''
-                }
-            } else {
-                // 添加成人API列表
+                adultdiv.style.display = e.target.checked ? 'none' : '';
+            } else if (!e.target.checked) {
                 addAdultAPI();
+            }
+            if (posterWallState.initialized) {
+                initPosterWall(true);
             }
         });
     }
 
-    // 广告过滤开关事件绑定
     const adFilterToggle = document.getElementById('adFilterToggle');
     if (adFilterToggle) {
         adFilterToggle.addEventListener('change', function (e) {
@@ -575,226 +1090,203 @@ function setupEventListeners() {
     }
 }
 
-// 重置搜索区域
+// ========================
+// 首页与搜索视图切换
+// ========================
 function resetSearchArea() {
-    // 清理搜索结果
-    document.getElementById('results').innerHTML = '';
-    document.getElementById('searchInput').value = '';
+    const resultsEl = document.getElementById('results');
+    if (resultsEl) resultsEl.innerHTML = '';
 
-    // 恢复搜索区域的样式
-    document.getElementById('searchArea').classList.add('flex-1');
-    document.getElementById('searchArea').classList.remove('mb-8');
-    document.getElementById('resultsArea').classList.add('hidden');
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) searchInput.value = '';
 
-    // 确保页脚正确显示，移除相对定位
-    const footer = document.querySelector('.footer');
-    if (footer) {
-        footer.style.position = '';
+    const resultsArea = document.getElementById('resultsArea');
+    if (resultsArea) resultsArea.classList.add('hidden');
+
+    const posterWallArea = document.getElementById('posterWallArea');
+    if (posterWallArea) posterWallArea.classList.remove('hidden');
+
+    lastSearchResults = [];
+    activeSearchSourceFilter = 'all';
+
+    renderContinueWatchingShelf();
+    if (!posterWallState.initialized) {
+        tryStartPosterWall();
     }
 
-    // 重置URL为主页
     try {
-        window.history.pushState(
-            {},
-            `LibreTV - 免费在线视频搜索与观看平台`,
-            `/`
-        );
-        // 更新页面标题
-        document.title = `LibreTV - 免费在线视频搜索与观看平台`;
-    } catch (e) {
-        console.error('更新浏览器历史失败:', e);
-    }
+        window.history.pushState({}, 'IIEAO 开源观影', '/');
+        document.title = 'IIEAO 开源观影';
+    } catch (e) {}
 }
 
-// 重置到首页
 function resetToHome() {
     resetSearchArea();
 }
 
-// 获取自定义API信息
-function getCustomApiInfo(customApiIndex) {
-    const index = parseInt(customApiIndex);
-    if (isNaN(index) || index < 0 || index >= customAPIs.length) {
-        return null;
-    }
-    return customAPIs[index];
-}
-
-// 搜索功能 - 修改为支持多选API和多页结果
+// 多源聚合检索
 async function search() {
-    // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
             showPasswordModal && showPasswordModal();
             return;
         }
     }
-    const query = document.getElementById('searchInput').value.trim();
 
+    const query = document.getElementById('searchInput').value.trim();
     if (!query) {
-        showToast('请输入搜索内容', 'info');
+        showToast('请输入要搜索的片名或关键词', 'info');
         return;
     }
 
     if (selectedAPIs.length === 0) {
-        showToast('请至少选择一个API源', 'warning');
+        showToast('请先在右上角片源设置中勾选至少一个片源', 'warning');
         return;
     }
 
-    showLoading();
+    showLoading('正在多源检索影片...');
 
     try {
-        // 保存搜索历史
         saveSearchHistory(query);
 
-        // 从所有选中的API源搜索
         let allResults = [];
-        const searchPromises = selectedAPIs.map(apiId => 
-            searchByAPIAndKeyWord(apiId, query)
+        const resultsArray = await Promise.all(
+            selectedAPIs.map(apiId => searchByAPIAndKeyWord(apiId, query))
         );
 
-        // 等待所有搜索请求完成
-        const resultsArray = await Promise.all(searchPromises);
-
-        // 合并所有结果
         resultsArray.forEach(results => {
             if (Array.isArray(results) && results.length > 0) {
                 allResults = allResults.concat(results);
             }
         });
 
-        // 更新搜索结果计数
-        const searchResultsCount = document.getElementById('searchResultsCount');
-        if (searchResultsCount) {
-            searchResultsCount.textContent = allResults.length;
-        }
-
-        // 显示结果区域，调整搜索区域
-        document.getElementById('searchArea').classList.remove('flex-1');
-        document.getElementById('searchArea').classList.add('mb-8');
-        document.getElementById('resultsArea').classList.remove('hidden');
-
-        const resultsDiv = document.getElementById('results');
-
-        // 如果没有结果
-        if (!allResults || allResults.length === 0) {
-            resultsDiv.innerHTML = `
-                <div class="col-span-full text-center py-16">
-                    <svg class="mx-auto h-12 w-12 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
-                              d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <h3 class="mt-2 text-lg font-medium text-gray-400">没有找到匹配的结果</h3>
-                    <p class="mt-1 text-sm text-gray-500">请尝试其他关键词或更换数据源</p>
-                </div>
-            `;
-            hideLoading();
-            return;
-        }
-
-        // 有搜索结果时，才更新URL
-        try {
-            // 使用URI编码确保特殊字符能够正确显示
-            const encodedQuery = encodeURIComponent(query);
-            // 使用HTML5 History API更新URL，不刷新页面
-            window.history.pushState(
-                { search: query },
-                `搜索: ${query} - LibreTV`,
-                `/s=${encodedQuery}`
-            );
-            // 更新页面标题
-            document.title = `搜索: ${query} - LibreTV`;
-        } catch (e) {
-            console.error('更新浏览器历史失败:', e);
-            // 如果更新URL失败，继续执行搜索
-        }
-
-        // 处理搜索结果过滤：如果启用了黄色内容过滤，则过滤掉分类含有敏感内容的项目
-        const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
+        const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') !== 'false';
         if (yellowFilterEnabled) {
-            const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
             allResults = allResults.filter(item => {
-                const typeName = item.type_name || '';
-                return !banned.some(keyword => typeName.includes(keyword));
+                const typeName = String(item.type_name || '');
+                return !SENSITIVE_TYPE_KEYWORDS.some(keyword => typeName.includes(keyword));
             });
         }
 
-        // 添加XSS保护，使用textContent和属性转义
-        const safeResults = allResults.map(item => {
-            const safeId = item.vod_id ? item.vod_id.toString().replace(/[^\w-]/g, '') : '';
-            const safeName = (item.vod_name || '').toString()
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
-            const sourceInfo = item.source_name ?
-                `<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${item.source_name}</span>` : '';
-            const sourceCode = item.source_code || '';
+        allResults.forEach(cacheVideoMeta);
+        lastSearchResults = allResults;
+        activeSearchSourceFilter = 'all';
 
-            // 添加API URL属性，用于详情获取
-            const apiUrlAttr = item.api_url ?
-                `data-api-url="${item.api_url.replace(/"/g, '&quot;')}"` : '';
+        // 切换至搜索结果视图
+        const posterWallArea = document.getElementById('posterWallArea');
+        if (posterWallArea) posterWallArea.classList.add('hidden');
 
-            // 修改为水平卡片布局，图片在左侧，文本在右侧，并优化样式
-            const hasCover = item.vod_pic && item.vod_pic.startsWith('http');
+        const resultsArea = document.getElementById('resultsArea');
+        if (resultsArea) resultsArea.classList.remove('hidden');
 
-            return `
-                <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md" 
-                     onclick="showDetails('${safeId}','${safeName}','${sourceCode}')" ${apiUrlAttr}>
-                    <div class="flex h-full">
-                        ${hasCover ? `
-                        <div class="relative flex-shrink-0 search-card-img-container">
-                            <img src="${item.vod_pic}" alt="${safeName}" 
-                                 class="h-full w-full object-cover transition-transform hover:scale-110" 
-                                 onerror="this.onerror=null; this.src='https://via.placeholder.com/300x450?text=无封面'; this.classList.add('object-contain');" 
-                                 loading="lazy">
-                            <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
-                        </div>` : ''}
-                        
-                        <div class="p-2 flex flex-col flex-grow">
-                            <div class="flex-grow">
-                                <h3 class="font-semibold mb-2 break-words line-clamp-2 ${hasCover ? '' : 'text-center'}" title="${safeName}">${safeName}</h3>
-                                
-                                <div class="flex flex-wrap ${hasCover ? '' : 'justify-center'} gap-1 mb-2">
-                                    ${(item.type_name || '').toString().replace(/</g, '&lt;') ?
-                    `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">
-                                          ${(item.type_name || '').toString().replace(/</g, '&lt;')}
-                                      </span>` : ''}
-                                    ${(item.vod_year || '') ?
-                    `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">
-                                          ${item.vod_year}
-                                      </span>` : ''}
-                                </div>
-                                <p class="text-gray-400 line-clamp-2 overflow-hidden ${hasCover ? '' : 'text-center'} mb-2">
-                                    ${(item.vod_remarks || '暂无介绍').toString().replace(/</g, '&lt;')}
-                                </p>
-                            </div>
-                            
-                            <div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">
-                                ${sourceInfo ? `<div>${sourceInfo}</div>` : '<div></div>'}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
+        const titleEl = document.getElementById('searchResultTitle');
+        if (titleEl) titleEl.textContent = `“${query}” 的检索结果`;
 
-        resultsDiv.innerHTML = safeResults;
-    } catch (error) {
-        console.error('搜索错误:', error);
-        if (error.name === 'AbortError') {
-            showToast('搜索请求超时，请检查网络连接', 'error');
-        } else {
-            showToast('搜索请求失败，请稍后重试', 'error');
+        renderSearchSourceFilters();
+        renderFilteredSearchResults();
+
+        if (allResults.length > 0) {
+            try {
+                const encodedQuery = encodeURIComponent(query);
+                window.history.pushState({ search: query }, `搜索: ${query} - IIEAO`, `/s=${encodedQuery}`);
+                document.title = `搜索: ${query} - IIEAO 开源观影`;
+            } catch (e) {}
         }
+    } catch (error) {
+        showToast('检索请求失败，请稍后重试', 'error');
     } finally {
         hideLoading();
     }
 }
 
-// 切换清空按钮的显示状态
+function renderSearchSourceFilters() {
+    const bar = document.getElementById('searchSourceFilters');
+    if (!bar) return;
+
+    if (!lastSearchResults || lastSearchResults.length === 0) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+
+    const counts = new Map();
+    lastSearchResults.forEach(item => {
+        const code = item.source_code || 'unknown';
+        const name = item.source_name || '未知片源';
+        if (!counts.has(code)) {
+            counts.set(code, { name, count: 0 });
+        }
+        counts.get(code).count += 1;
+    });
+
+    if (counts.size <= 1) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+
+    bar.classList.remove('hidden');
+    let chipsHtml = `
+        <button type="button"
+                class="source-filter-chip ${activeSearchSourceFilter === 'all' ? 'active' : ''}"
+                onclick="filterSearchResultsBySource('all')">
+            全部来源 (${lastSearchResults.length})
+        </button>
+    `;
+
+    counts.forEach((info, code) => {
+        const isActive = activeSearchSourceFilter === code;
+        chipsHtml += `
+            <button type="button"
+                    class="source-filter-chip ${isActive ? 'active' : ''}"
+                    onclick="filterSearchResultsBySource('${escapeHtml(code)}')">
+                ${escapeHtml(info.name)} (${info.count})
+            </button>
+        `;
+    });
+
+    bar.innerHTML = chipsHtml;
+}
+
+function filterSearchResultsBySource(sourceCode) {
+    activeSearchSourceFilter = sourceCode || 'all';
+    renderSearchSourceFilters();
+    renderFilteredSearchResults();
+}
+
+function renderFilteredSearchResults() {
+    const resultsDiv = document.getElementById('results');
+    const searchResultsCount = document.getElementById('searchResultsCount');
+    if (!resultsDiv) return;
+
+    const filtered = activeSearchSourceFilter === 'all'
+        ? lastSearchResults
+        : lastSearchResults.filter(item => item.source_code === activeSearchSourceFilter);
+
+    if (searchResultsCount) {
+        searchResultsCount.textContent = filtered.length;
+    }
+
+    if (!filtered || filtered.length === 0) {
+        resultsDiv.innerHTML = `
+            <div class="col-span-full text-center py-20 bg-[#131317] border border-white/[0.06] rounded-2xl">
+                <svg class="mx-auto h-10 w-10 text-[#52525b] mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M21 21l-4.35-4.35M16.65 10.825a5.825 5.825 0 11-11.65 0 5.825 5.825 0 0111.65 0z" />
+                </svg>
+                <h3 class="text-base font-medium text-[#e4e4e7]">未检索到匹配的影视资源</h3>
+                <p class="mt-1 text-xs text-[#71717a]">建议缩短关键词，或在右上角勾选更多采集片源后重试</p>
+            </div>
+        `;
+        return;
+    }
+
+    resultsDiv.innerHTML = filtered.map(item => createPosterCardHtml(item, { showSource: true })).join('');
+}
+
 function toggleClearButton() {
     const searchInput = document.getElementById('searchInput');
     const clearButton = document.getElementById('clearSearchInput');
+    if (!searchInput || !clearButton) return;
     if (searchInput.value !== '') {
         clearButton.classList.remove('hidden');
     } else {
@@ -802,42 +1294,39 @@ function toggleClearButton() {
     }
 }
 
-// 清空搜索框内容
 function clearSearchInput() {
     const searchInput = document.getElementById('searchInput');
-    searchInput.value = '';
+    if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+    }
     const clearButton = document.getElementById('clearSearchInput');
-    clearButton.classList.add('hidden');
+    if (clearButton) clearButton.classList.add('hidden');
 }
 
-// 劫持搜索框的value属性以检测外部修改
 function hookInput() {
     const input = document.getElementById('searchInput');
+    if (!input) return;
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-
-    // 重写 value 属性的 getter 和 setter
     Object.defineProperty(input, 'value', {
         get: function () {
-            // 确保读取时返回字符串（即使原始值为 undefined/null）
             const originalValue = descriptor.get.call(this);
             return originalValue != null ? String(originalValue) : '';
         },
         set: function (value) {
-            // 显式将值转换为字符串后写入
             const strValue = String(value);
             descriptor.set.call(this, strValue);
             this.dispatchEvent(new Event('input', { bubbles: true }));
         }
     });
-
-    // 初始化输入框值为空字符串（避免初始值为 undefined）
     input.value = '';
 }
 document.addEventListener('DOMContentLoaded', hookInput);
 
-// 显示详情 - 修改为支持自定义API
+// ========================
+// 详情与选集模态框
+// ========================
 async function showDetails(id, vod_name, sourceCode) {
-    // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
             showPasswordModal && showPasswordModal();
@@ -845,131 +1334,159 @@ async function showDetails(id, vod_name, sourceCode) {
         }
     }
     if (!id) {
-        showToast('视频ID无效', 'error');
+        showToast('影片 ID 无效', 'error');
         return;
     }
 
-    showLoading();
+    showLoading('正在读取剧集详情...');
     try {
-        // 构建API参数
         let apiParams = '';
-
-        // 处理自定义API源
         if (sourceCode.startsWith('custom_')) {
             const customIndex = sourceCode.replace('custom_', '');
             const customApi = getCustomApiInfo(customIndex);
             if (!customApi) {
-                showToast('自定义API配置无效', 'error');
+                showToast('自定义接口配置无效', 'error');
                 hideLoading();
                 return;
             }
-            // 传递 detail 字段
             if (customApi.detail) {
                 apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&customDetail=' + encodeURIComponent(customApi.detail) + '&source=custom';
             } else {
                 apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&source=custom';
             }
         } else {
-            // 内置API
             apiParams = '&source=' + sourceCode;
         }
 
-        // Add a timestamp to prevent caching
-        const timestamp = new Date().getTime();
-        const cacheBuster = `&_t=${timestamp}`;
-        const response = await fetch(`/api/detail?id=${encodeURIComponent(id)}${apiParams}${cacheBuster}`);
-
+        const response = await fetch(`/api/detail?id=${encodeURIComponent(id)}${apiParams}&_t=${Date.now()}`);
         const data = await response.json();
 
         const modal = document.getElementById('modal');
         const modalTitle = document.getElementById('modalTitle');
         const modalContent = document.getElementById('modalContent');
 
-        // 显示来源信息
-        const sourceName = data.videoInfo && data.videoInfo.source_name ?
-            ` <span class="text-sm font-normal text-gray-400">(${data.videoInfo.source_name})</span>` : '';
+        const cached = videoMetaCache.get(`${sourceCode}_${String(id).replace(/[^\w-]/g, '')}`) || {};
+        const info = {
+            title: (data.videoInfo && data.videoInfo.title) || vod_name || '未知影片',
+            cover: (data.videoInfo && data.videoInfo.cover) || cached.cover || '',
+            type: (data.videoInfo && data.videoInfo.type) || cached.type || '',
+            year: (data.videoInfo && data.videoInfo.year) || cached.year || '',
+            area: (data.videoInfo && data.videoInfo.area) || cached.area || '',
+            director: (data.videoInfo && data.videoInfo.director) || cached.director || '',
+            actor: (data.videoInfo && data.videoInfo.actor) || cached.actor || '',
+            remarks: (data.videoInfo && data.videoInfo.remarks) || cached.remarks || '',
+            desc: (data.videoInfo && data.videoInfo.desc) || cached.desc || '',
+            source_name: (data.videoInfo && data.videoInfo.source_name) || cached.source_name || formatSourceDisplayName(sourceCode)
+        };
 
-        // 不对标题进行截断处理，允许完整显示
-        modalTitle.innerHTML = `<span class="break-words">${vod_name || '未知视频'}</span>${sourceName}`;
-        currentVideoTitle = vod_name || '未知视频';
+        const displayTitle = vod_name || info.title || '未知影片';
+        currentVideoTitle = displayTitle;
+        try {
+            localStorage.setItem('currentVideoCover', info.cover || '');
+        } catch (e) {}
+
+        modalTitle.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span>${escapeHtml(displayTitle)}</span>
+                ${info.source_name ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[#d4a853]">${escapeHtml(info.source_name)}</span>` : ''}
+            </div>
+        `;
 
         if (data.episodes && data.episodes.length > 0) {
-            // 构建详情信息HTML
-            let detailInfoHtml = '';
-            if (data.videoInfo) {
-                // Prepare description text, strip HTML and trim whitespace
-                const descriptionText = data.videoInfo.desc ? data.videoInfo.desc.replace(/<[^>]+>/g, '').trim() : '';
-
-                // Check if there's any actual grid content
-                const hasGridContent = data.videoInfo.type || data.videoInfo.year || data.videoInfo.area || data.videoInfo.director || data.videoInfo.actor || data.videoInfo.remarks;
-
-                if (hasGridContent || descriptionText) { // Only build if there's something to show
-                    detailInfoHtml = `
-                <div class="modal-detail-info">
-                    ${hasGridContent ? `
-                    <div class="detail-grid">
-                        ${data.videoInfo.type ? `<div class="detail-item"><span class="detail-label">类型:</span> <span class="detail-value">${data.videoInfo.type}</span></div>` : ''}
-                        ${data.videoInfo.year ? `<div class="detail-item"><span class="detail-label">年份:</span> <span class="detail-value">${data.videoInfo.year}</span></div>` : ''}
-                        ${data.videoInfo.area ? `<div class="detail-item"><span class="detail-label">地区:</span> <span class="detail-value">${data.videoInfo.area}</span></div>` : ''}
-                        ${data.videoInfo.director ? `<div class="detail-item"><span class="detail-label">导演:</span> <span class="detail-value">${data.videoInfo.director}</span></div>` : ''}
-                        ${data.videoInfo.actor ? `<div class="detail-item"><span class="detail-label">主演:</span> <span class="detail-value">${data.videoInfo.actor}</span></div>` : ''}
-                        ${data.videoInfo.remarks ? `<div class="detail-item"><span class="detail-label">备注:</span> <span class="detail-value">${data.videoInfo.remarks}</span></div>` : ''}
-                    </div>` : ''}
-                    ${descriptionText ? `
-                    <div class="detail-desc">
-                        <p class="detail-label">简介:</p>
-                        <p class="detail-desc-content">${descriptionText}</p>
-                    </div>` : ''}
-                </div>
-                `;
-                }
-            }
-
             currentEpisodes = data.episodes;
             currentEpisodeIndex = 0;
 
+            const descriptionText = info.desc ? String(info.desc).replace(/<[^>]+>/g, '').trim() : '';
+            const hasCover = typeof info.cover === 'string' && /^https?:\/\//i.test(info.cover);
+            const firstEpUrl = String(data.episodes[0] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const jsSafeTitle = String(displayTitle).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+            const coverHtml = `
+                <div class="modal-poster-wrap">
+                    ${hasCover ? `
+                        <img src="${escapeHtml(info.cover)}"
+                             alt="${escapeHtml(displayTitle)}"
+                             data-title="${escapeHtml(displayTitle)}"
+                             referrerpolicy="no-referrer"
+                             class="w-full h-full object-cover"
+                             onerror="handlePosterImgError(this)">
+                    ` : `
+                        <div class="poster-fallback">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" stroke-width="1.6"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 4v16M17 4v16"></path></svg>
+                            <div class="poster-fallback-title">${escapeHtml(displayTitle)}</div>
+                        </div>
+                    `}
+                </div>
+            `;
+
             modalContent.innerHTML = `
-                ${detailInfoHtml}
-                <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
-                    <div class="flex items-center gap-2">
-                        <button onclick="toggleEpisodeOrder('${sourceCode}', '${id}')" 
-                                class="px-3 py-1.5 bg-[#333] hover:bg-[#444] border border-[#444] rounded text-sm transition-colors flex items-center gap-1">
-                            <svg class="w-4 h-4 transform ${episodesReversed ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
-                            </svg>
-                            <span>${episodesReversed ? '正序排列' : '倒序排列'}</span>
-                        </button>
-                        <span class="text-gray-400 text-sm">共 ${data.episodes.length} 集</span>
+                <div class="modal-detail-layout">
+                    ${coverHtml}
+                    <div class="flex-1 min-w-0">
+                        <div class="detail-grid">
+                            ${info.type ? `<div class="detail-item"><span class="detail-label">类型</span><span class="detail-value">${escapeHtml(info.type)}</span></div>` : ''}
+                            ${info.year ? `<div class="detail-item"><span class="detail-label">年份</span><span class="detail-value">${escapeHtml(info.year)}</span></div>` : ''}
+                            ${info.area ? `<div class="detail-item"><span class="detail-label">地区</span><span class="detail-value">${escapeHtml(info.area)}</span></div>` : ''}
+                            ${info.remarks ? `<div class="detail-item"><span class="detail-label">状态</span><span class="detail-value text-[#d4a853]">${escapeHtml(info.remarks)}</span></div>` : ''}
+                            ${info.director ? `<div class="detail-item"><span class="detail-label">导演</span><span class="detail-value">${escapeHtml(info.director)}</span></div>` : ''}
+                            ${info.actor ? `<div class="detail-item md:col-span-2"><span class="detail-label">主演</span><span class="detail-value">${escapeHtml(info.actor)}</span></div>` : ''}
+                        </div>
+                        ${descriptionText ? `
+                            <div class="detail-desc">
+                                <p class="detail-desc-content">${escapeHtml(descriptionText)}</p>
+                            </div>
+                        ` : ''}
+                        <div class="mt-4 flex flex-wrap items-center gap-2.5">
+                            <button type="button" onclick="playVideo('${firstEpUrl}','${jsSafeTitle}','${sourceCode}',0,'${id}')" class="btn-primary !py-2 !px-4 !text-xs">
+                                <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"></path></svg>
+                                <span>立即播放第 1 集</span>
+                            </button>
+                            <button type="button" onclick="copyLinks()" class="btn-secondary !py-2 !px-3.5 !text-xs">
+                                复制全部链接
+                            </button>
+                        </div>
                     </div>
-                    <button onclick="copyLinks()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors">
-                        复制链接
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between mb-3.5 gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-sm font-semibold text-[#f4f4f5]">选集列表</span>
+                        <span class="text-xs text-[#71717a]">共 ${data.episodes.length} 集</span>
+                    </div>
+                    <button type="button" onclick="toggleEpisodeOrder('${sourceCode}', '${id}')" class="btn-secondary !py-1.5 !px-3 !text-xs">
+                        <svg class="w-3.5 h-3.5 transition-transform ${episodesReversed ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"></path>
+                        </svg>
+                        <span>${episodesReversed ? '正序排列' : '倒序排列'}</span>
                     </button>
                 </div>
-                <div id="episodesGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
-                    ${renderEpisodes(vod_name, sourceCode, id)}
+
+                <div id="episodesGrid" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
+                    ${renderEpisodes(displayTitle, sourceCode, id)}
                 </div>
             `;
         } else {
             modalContent.innerHTML = `
-                <div class="text-center py-8">
-                    <div class="text-red-400 mb-2">❌ 未找到播放资源</div>
-                    <div class="text-gray-500 text-sm">该视频可能暂时无法播放，请尝试其他视频</div>
+                <div class="text-center py-12">
+                    <svg class="w-10 h-10 text-[#71717a] mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9" stroke-width="1.6"></circle>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M12 8v4m0 4h.01"></path>
+                    </svg>
+                    <div class="text-[#e4e4e7] font-medium mb-1">暂未解析到可播放流媒体地址</div>
+                    <div class="text-[#71717a] text-xs">该片源条目可能正在维护，请切换其他片源重试</div>
                 </div>
             `;
         }
 
         modal.classList.remove('hidden');
     } catch (error) {
-        console.error('获取详情错误:', error);
         showToast('获取详情失败，请稍后重试', 'error');
     } finally {
         hideLoading();
     }
 }
 
-// 更新播放视频函数，修改为使用/watch路径而不是直接打开player.html
 function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
-    // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
             showPasswordModal && showPasswordModal();
@@ -977,18 +1494,12 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
         }
     }
 
-    // 获取当前路径作为返回页面
-    let currentPath = window.location.href;
-
-    // 构建播放页面URL，使用watch.html作为中间跳转页
+    const currentPath = window.location.href;
     let watchUrl = `watch.html?id=${vodId || ''}&source=${sourceCode || ''}&url=${encodeURIComponent(url)}&index=${episodeIndex}&title=${encodeURIComponent(vod_name || '')}`;
-
-    // 添加返回URL参数
     if (currentPath.includes('index.html') || currentPath.endsWith('/')) {
         watchUrl += `&back=${encodeURIComponent(currentPath)}`;
     }
 
-    // 保存当前状态到localStorage
     try {
         localStorage.setItem('currentVideoTitle', vod_name || '未知视频');
         localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes));
@@ -996,94 +1507,81 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
         localStorage.setItem('currentSourceCode', sourceCode || '');
         localStorage.setItem('lastPlayTime', Date.now());
         localStorage.setItem('lastSearchPage', currentPath);
-        localStorage.setItem('lastPageUrl', currentPath);  // 确保保存返回页面URL
-    } catch (e) {
-        console.error('保存播放状态失败:', e);
-    }
+        localStorage.setItem('lastPageUrl', currentPath);
+    } catch (e) {}
 
-    // 在当前标签页中打开播放页面
     window.location.href = watchUrl;
 }
 
-// 弹出播放器页面
 function showVideoPlayer(url) {
-    // 在打开播放器前，隐藏详情弹窗
     const detailModal = document.getElementById('modal');
-    if (detailModal) {
-        detailModal.classList.add('hidden');
-    }
-    // 临时隐藏搜索结果，防止高度超出播放器而出现滚动条
+    if (detailModal) detailModal.classList.add('hidden');
+
     const resultsArea = document.getElementById('resultsArea');
     if (resultsArea) resultsArea.classList.add('hidden');
-    // 在框架中打开播放页面
-    videoPlayerFrame = document.createElement('iframe');
+
+    const videoPlayerFrame = document.createElement('iframe');
     videoPlayerFrame.id = 'VideoPlayerFrame';
-    videoPlayerFrame.className = 'fixed w-full h-screen z-40';
+    videoPlayerFrame.className = 'fixed inset-0 w-full h-screen z-50 bg-[#09090b] border-0';
     videoPlayerFrame.src = url;
     document.body.appendChild(videoPlayerFrame);
-    // 将焦点移入iframe
     videoPlayerFrame.focus();
 }
 
-// 关闭播放器页面
 function closeVideoPlayer(home = false) {
-    videoPlayerFrame = document.getElementById('VideoPlayerFrame');
+    const videoPlayerFrame = document.getElementById('VideoPlayerFrame');
     if (videoPlayerFrame) {
         videoPlayerFrame.remove();
-        // 恢复搜索结果显示
-        const resultsArea = document.getElementById('resultsArea');
-        if (resultsArea) resultsArea.classList.remove('hidden');
-        // 关闭播放器时也隐藏详情弹窗
-        const detailModal = document.getElementById('modal');
-        if (detailModal) {
-            detailModal.classList.add('hidden');
+        if (lastSearchResults.length > 0) {
+            const resultsArea = document.getElementById('resultsArea');
+            if (resultsArea) resultsArea.classList.remove('hidden');
         }
+        const detailModal = document.getElementById('modal');
+        if (detailModal) detailModal.classList.add('hidden');
     }
+    renderContinueWatchingShelf();
     if (home) {
-        // 刷新主页
-        window.location.href = '/'
+        window.location.href = '/';
     }
 }
 
-// 辅助函数用于渲染剧集按钮（使用当前的排序状态）
 function renderEpisodes(vodName, sourceCode, vodId) {
     const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
+    const jsSafeTitle = String(vodName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     return episodes.map((episode, index) => {
-        // 根据倒序状态计算真实的剧集索引
         const realIndex = episodesReversed ? currentEpisodes.length - 1 - index : index;
+        const jsSafeEp = String(episode || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         return `
-            <button id="episode-${realIndex}" onclick="playVideo('${episode}','${vodName.replace(/"/g, '&quot;')}', '${sourceCode}', ${realIndex}, '${vodId}')" 
-                    class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn">
-                ${realIndex + 1}
+            <button type="button" id="episode-${realIndex}"
+                    onclick="playVideo('${jsSafeEp}','${jsSafeTitle}','${sourceCode}',${realIndex},'${vodId}')"
+                    class="episode-btn text-center">
+                第 ${realIndex + 1} 集
             </button>
         `;
     }).join('');
 }
 
-// 复制视频链接到剪贴板
 function copyLinks() {
     const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
     const linkList = episodes.join('\r\n');
     navigator.clipboard.writeText(linkList).then(() => {
-        showToast('播放链接已复制', 'success');
-    }).catch(err => {
-        showToast('复制失败，请检查浏览器权限', 'error');
+        showToast('播放链接已复制到剪贴板', 'success');
+    }).catch(() => {
+        showToast('复制失败，请检查浏览器剪贴板权限', 'error');
     });
 }
 
-// 切换排序状态的函数
 function toggleEpisodeOrder(sourceCode, vodId) {
     episodesReversed = !episodesReversed;
-    // 重新渲染剧集区域，使用 currentVideoTitle 作为视频标题
     const episodesGrid = document.getElementById('episodesGrid');
     if (episodesGrid) {
         episodesGrid.innerHTML = renderEpisodes(currentVideoTitle, sourceCode, vodId);
     }
 
-    // 更新按钮文本和箭头方向
     const toggleBtn = document.querySelector(`button[onclick="toggleEpisodeOrder('${sourceCode}', '${vodId}')"]`);
     if (toggleBtn) {
-        toggleBtn.querySelector('span').textContent = episodesReversed ? '正序排列' : '倒序排列';
+        const span = toggleBtn.querySelector('span');
+        if (span) span.textContent = episodesReversed ? '正序排列' : '倒序排列';
         const arrowIcon = toggleBtn.querySelector('svg');
         if (arrowIcon) {
             arrowIcon.style.transform = episodesReversed ? 'rotate(180deg)' : 'rotate(0deg)';
@@ -1091,129 +1589,95 @@ function toggleEpisodeOrder(sourceCode, vodId) {
     }
 }
 
-// 从URL导入配置
+// ========================
+// 配置文件导入导出
+// ========================
 async function importConfigFromUrl() {
-    // 创建模态框元素
     let modal = document.getElementById('importUrlModal');
-    if (modal) {
-        document.body.removeChild(modal);
-    }
+    if (modal) document.body.removeChild(modal);
+
+    const importBox = document.getElementById('showImportBoxModal');
+    if (importBox) document.body.removeChild(importBox);
 
     modal = document.createElement('div');
     modal.id = 'importUrlModal';
-    modal.className = 'fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-40';
+    modal.className = 'fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50';
 
     modal.innerHTML = `
-        <div class="bg-[#191919] rounded-lg p-6 max-w-md w-full max-h-[90vh] overflow-y-auto relative">
-            <button id="closeUrlModal" class="absolute top-4 right-4 text-gray-400 hover:text-white text-xl">&times;</button>
-            
-            <h3 class="text-xl font-bold mb-4">从URL导入配置</h3>
-            
-            <div class="mb-4">
-                <input type="text" id="configUrl" placeholder="输入配置文件URL" 
-                       class="w-full px-3 py-2 bg-[#222] border border-[#333] rounded-lg text-white focus:outline-none focus:ring-1 focus:ring-blue-500">
+        <div class="modal-shell p-6 max-w-md w-full relative">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-base font-bold text-[#f4f4f5]">从远程地址导入配置</h3>
+                <button type="button" id="closeUrlModal" class="close-btn" aria-label="关闭">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
             </div>
-            
-            <div class="flex justify-end space-x-2">
-                <button id="confirmUrlImport" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">导入</button>
-                <button id="cancelUrlImport" class="bg-[#444] hover:bg-[#555] text-white px-4 py-2 rounded">取消</button>
+            <div class="mb-5">
+                <input type="text" id="configUrl" placeholder="https://example.com/IIEAO-Settings.json"
+                       class="w-full px-3.5 py-2.5 bg-[#16161b] border border-white/[0.12] rounded-lg text-sm text-[#f4f4f5] focus:outline-none focus:border-[#d4a853]">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="button" id="cancelUrlImport" class="btn-secondary">取消</button>
+                <button type="button" id="confirmUrlImport" class="btn-primary">确认导入</button>
             </div>
         </div>`;
 
     document.body.appendChild(modal);
 
-    // 关闭按钮事件
-    document.getElementById('closeUrlModal').addEventListener('click', () => {
-        document.body.removeChild(modal);
-    });
+    document.getElementById('closeUrlModal').addEventListener('click', () => document.body.removeChild(modal));
+    document.getElementById('cancelUrlImport').addEventListener('click', () => document.body.removeChild(modal));
 
-    // 取消按钮事件
-    document.getElementById('cancelUrlImport').addEventListener('click', () => {
-        document.body.removeChild(modal);
-    });
-
-    // 确认导入按钮事件
     document.getElementById('confirmUrlImport').addEventListener('click', async () => {
         const url = document.getElementById('configUrl').value.trim();
         if (!url) {
-            showToast('请输入配置文件URL', 'warning');
+            showToast('请输入配置文件 URL', 'warning');
             return;
         }
-
-        // 验证URL格式
         try {
             const urlObj = new URL(url);
             if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
-                showToast('URL必须以http://或https://开头', 'warning');
+                showToast('URL 须以 http:// 或 https:// 开头', 'warning');
                 return;
             }
         } catch (e) {
-            showToast('URL格式不正确', 'warning');
+            showToast('URL 格式不正确', 'warning');
             return;
         }
 
-        showLoading('正在从URL导入配置...');
-
+        showLoading('正在下载并校验配置...');
         try {
-            // 获取配置文件 - 直接请求URL
-            const response = await fetch(url, {
-                mode: 'cors',
-                headers: {
-                    'Accept': 'application/json'
-                }
-            });
+            const response = await fetch(url, { mode: 'cors', headers: { 'Accept': 'application/json' } });
             if (!response.ok) throw '获取配置文件失败';
-
-            // 验证响应内容类型
-            const contentType = response.headers.get('content-type');
-            if (!contentType || !contentType.includes('application/json')) {
-                throw '响应不是有效的JSON格式';
-            }
-
             const config = await response.json();
-            if (config.name !== 'LibreTV-Settings') throw '配置文件格式不正确';
+            if (config.name !== 'IIEAO-Settings' && config.name !== 'LibreTV-Settings') throw '配置文件格式不匹配';
 
-            // 验证哈希
             const dataHash = await sha256(JSON.stringify(config.data));
-            if (dataHash !== config.hash) throw '配置文件哈希值不匹配';
+            if (dataHash !== config.hash) throw '配置文件完整性校验未通过';
 
-            // 导入配置
             for (let item in config.data) {
                 localStorage.setItem(item, config.data[item]);
             }
-
-            showToast('配置文件导入成功，3 秒后自动刷新本页面。', 'success');
-            setTimeout(() => {
-                window.location.reload();
-            }, 3000);
+            showToast('配置导入成功，即将刷新页面', 'success');
+            setTimeout(() => window.location.reload(), 1800);
         } catch (error) {
             const message = typeof error === 'string' ? error : '导入配置失败';
-            showToast(`从URL导入配置出错 (${message})`, 'error');
+            showToast(`导入失败：${message}`, 'error');
         } finally {
             hideLoading();
-            document.body.removeChild(modal);
+            if (modal.parentNode) document.body.removeChild(modal);
         }
     });
 
-    // 点击模态框外部关闭
     modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-            document.body.removeChild(modal);
-        }
+        if (e.target === modal) document.body.removeChild(modal);
     });
 }
 
-// 配置文件导入功能
 async function importConfig() {
     showImportBox(async (file) => {
         try {
-            // 检查文件类型
-            if (!(file.type === 'application/json' || file.name.endsWith('.json'))) throw '文件类型不正确';
+            if (!(file.type === 'application/json' || file.name.endsWith('.json'))) throw '文件类型须为 JSON';
+            if (file.size > 1024 * 1024 * 10) throw '文件大小超过 10MB';
 
-            // 检查文件大小
-            if (file.size > 1024 * 1024 * 10) throw new Error('文件大小超过 10MB');
-
-            // 读取文件内容
             const content = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = () => resolve(reader.result);
@@ -1221,36 +1685,28 @@ async function importConfig() {
                 reader.readAsText(file);
             });
 
-            // 解析并验证配置
             const config = JSON.parse(content);
-            if (config.name !== 'LibreTV-Settings') throw '配置文件格式不正确';
+            if (config.name !== 'IIEAO-Settings' && config.name !== 'LibreTV-Settings') throw '配置文件标识不匹配';
 
-            // 验证哈希
             const dataHash = await sha256(JSON.stringify(config.data));
-            if (dataHash !== config.hash) throw '配置文件哈希值不匹配';
+            if (dataHash !== config.hash) throw '配置哈希校验失败';
 
-            // 导入配置
             for (let item in config.data) {
                 localStorage.setItem(item, config.data[item]);
             }
 
-            showToast('配置文件导入成功，3 秒后自动刷新本页面。', 'success');
-            setTimeout(() => {
-                window.location.reload();
-            }, 3000);
+            showToast('配置导入成功，即将刷新页面', 'success');
+            setTimeout(() => window.location.reload(), 1800);
         } catch (error) {
-            const message = typeof error === 'string' ? error : '配置文件格式错误';
-            showToast(`配置文件读取出错 (${message})`, 'error');
+            const message = typeof error === 'string' ? error : '配置文件解析失败';
+            showToast(`导入出错：${message}`, 'error');
         }
     });
 }
 
-// 配置文件导出功能
 async function exportConfig() {
-    // 存储配置数据
     const config = {};
     const items = {};
-
     const settingsToExport = [
         'selectedAPIs',
         'customAPIs',
@@ -1259,49 +1715,36 @@ async function exportConfig() {
         'hasInitializedDefaults'
     ];
 
-    // 导出设置项
     settingsToExport.forEach(key => {
         const value = localStorage.getItem(key);
-        if (value !== null) {
-            items[key] = value;
-        }
+        if (value !== null) items[key] = value;
     });
 
-    // 导出历史记录
     const viewingHistory = localStorage.getItem('viewingHistory');
-    if (viewingHistory) {
-        items['viewingHistory'] = viewingHistory;
-    }
+    if (viewingHistory) items['viewingHistory'] = viewingHistory;
 
     const searchHistory = localStorage.getItem(SEARCH_HISTORY_KEY);
-    if (searchHistory) {
-        items[SEARCH_HISTORY_KEY] = searchHistory;
-    }
+    if (searchHistory) items[SEARCH_HISTORY_KEY] = searchHistory;
 
     const times = Date.now().toString();
-    config['name'] = 'LibreTV-Settings';  // 配置文件名，用于校验
-    config['time'] = times;               // 配置文件生成时间
-    config['cfgVer'] = '1.0.0';           // 配置文件版本
-    config['data'] = items;               // 配置文件数据
-    config['hash'] = await sha256(JSON.stringify(config['data']));  // 计算数据的哈希值，用于校验
+    config['name'] = 'IIEAO-Settings';
+    config['time'] = times;
+    config['cfgVer'] = '1.0.0';
+    config['data'] = items;
+    config['hash'] = await sha256(JSON.stringify(config['data']));
 
-    // 将配置数据保存为 JSON 文件
-    saveStringAsFile(JSON.stringify(config), 'LibreTV-Settings_' + times + '.json');
+    saveStringAsFile(JSON.stringify(config), 'IIEAO-Settings_' + times + '.json');
+    showToast('配置文件已导出', 'success');
 }
 
-// 将字符串保存为文件
 function saveStringAsFile(content, fileName) {
-    // 创建Blob对象并指定类型
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    // 生成临时URL
+    const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
-    // 创建<a>标签并触发下载
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
     document.body.appendChild(a);
     a.click();
-    // 清理临时对象
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
 }

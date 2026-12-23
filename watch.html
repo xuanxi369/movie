@@ -1,26 +1,37 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="refresh" content="3; url=player.html">
-    <title>正在跳轉至播放器...</title>
+    <title>正在进入放映室 - IIEAO 开源观影</title>
+    <link rel="icon" href="image/logo.png">
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="css/watch.css">
     <script src="js/watch.js"></script>
 </head>
 <body>
-    <div class="redirect-container">
-        <div class="logo-container">
-            <svg class="logo-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-            </svg>
-            <h1 class="logo-text">IIEAO 開源觀影</h1>
+    <main class="redirect-container">
+        <div class="brand-row">
+            <span class="brand-icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
+                </svg>
+            </span>
+            <span class="brand-name">IIEAO</span>
+            <span class="brand-tag">影院放映室</span>
         </div>
-        <div class="loading-animation"></div>
-        <div class="redirect-message">播放器載入中...</div>
-        <div id="redirect-status">影片數據準備中，請稍候...</div>
-        <p class="redirect-hint">如網頁未有自動跳轉，請<a href="player.html" id="manual-redirect">點擊此處</a></p>
-    </div>
+
+        <div class="loading-ring" aria-hidden="true"></div>
+
+        <h1 class="redirect-title">正在准备播放环境</h1>
+        <div id="redirect-status">正在同步流媒体参数，请稍候...</div>
+
+        <div class="redirect-footer">
+            <span>若浏览器未自动跳转，</span>
+            <a href="player.html" id="manual-redirect">立即进入播放器</a>
+        </div>
+    </main>
 </body>
 </html>

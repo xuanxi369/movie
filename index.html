@@ -1,356 +1,425 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google-adsense-account" content="ca-pub-9442202998573475">
-    <title>IIEAO 開源觀影</title>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9442202998573475"
-     crossorigin="anonymous"></script>
+    <title>IIEAO 开源观影</title>
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9442202998573475" crossorigin="anonymous"></script>
 
-    <!-- Favicon -->
     <link rel="icon" href="image/logo.png">
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
-    
+
     <script src="libs/tailwindcss.min.js"></script>
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/index.css">
+    <link rel="stylesheet" href="css/modals.css">
 </head>
-<body class="page-bg text-white">
-     
-    <div class="fixed top-4 left-4 z-10">
-        <button onclick="toggleHistory(event)" class="bg-[#222] hover:bg-[#333] border border-[#333] hover:border-white rounded-lg px-3 py-1.5 transition-colors" aria-label="观看历史">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-        </button>
-    </div>
+<body class="page-bg">
+    <!-- 侧边抽屉背景遮罩 -->
+    <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeAllDrawers()"></div>
 
-    <!-- 设置按钮保留在右上角，并缩小尺寸 -->
-    <div class="fixed top-4 right-4 z-10">
-        <button onclick="toggleSettings(event)" class="bg-[#222] hover:bg-[#333] border border-[#333] hover:border-white rounded-lg px-3 py-1.5 transition-colors" aria-label="打开设置">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-            </svg>
-        </button>
-    </div>
-    
-    <!-- 历史记录面板 - 标题居中 -->
-    <div id="historyPanel" class="history-panel fixed left-0 top-0 h-full bg-[#111] border-r border-[#333] p-6 z-40 transform -translate-x-full transition-transform duration-300" aria-label="观看历史" aria-hidden="true">
-        <div class="flex justify-between items-center mb-6">
-                <button onclick="toggleHistory()" class="close-btn">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+    <!-- 顶部固定导航栏 -->
+    <header class="site-header">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <a href="/" onclick="resetToHome(); return false;" class="brand-mark" aria-label="返回首页">
+                <span class="brand-badge">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
                     </svg>
-                </button>
-            <h3 class="text-xl font-bold gradient-text mx-auto">觀看紀錄</h3>
-            <div class="w-4"></div> <!-- 添加一个占位元素以确保标题居中 -->
-        </div>
-        <div id="historyList" class="pb-4">
-            <!-- 历史记录将在这里动态显示 -->
-            <div class="text-center text-gray-500 py-8">暫無觀看紀錄</div>
-        </div>
-        <div class="mt-4 text-center sticky bottom-0 pb-2 pt-2 bg-[#111]">
-            <button onclick="clearViewingHistory()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">
-                清除觀看紀錄
-            </button>
-        </div>
-    </div>
+                </span>
+                <span class="brand-title">IIEAO</span>
+                <span class="brand-subtitle hidden sm:inline">开源观影</span>
+            </a>
 
-    <!-- 设置面板 -->
-    <div id="settingsPanel" class="settings-panel fixed right-0 top-0 h-full w-80 bg-[#111] border-l border-[#333] p-6 z-40 overflow-y-auto" aria-label="设置面板" aria-hidden="true">
-        <div class="flex justify-between items-center mb-6">
-            <h3 class="text-xl font-bold gradient-text">設定</h3>
-            <button onclick="toggleSettings()" class="close-btn">
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleHistory(event)" class="icon-btn" aria-label="观看历史">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l2.5 2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <span class="hidden sm:inline">观看记录</span>
+                </button>
+
+                <button type="button" onclick="toggleSettings(event)" class="icon-btn" aria-label="打开设置">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                    <span class="hidden sm:inline">片源设置</span>
+                    <span id="headerApiBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.07] text-[#d4a853] font-semibold">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 观看历史侧边栏 -->
+    <aside id="historyPanel" class="history-panel fixed left-0 top-0 h-full p-5 z-40 flex flex-col" aria-label="观看历史" aria-hidden="true">
+        <div class="flex justify-between items-center pb-4 mb-4 border-b border-white/[0.07]">
+            <div>
+                <h3 class="text-base font-semibold text-[#f4f4f5]">观看记录</h3>
+                <p class="text-xs text-[#71717a] mt-0.5">自动同步本地播放进度</p>
+            </div>
+            <button type="button" onclick="toggleHistory()" class="close-btn" aria-label="关闭观看记录">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
                 </svg>
             </button>
         </div>
-        <div class="space-y-5">
-            <!-- 数据源设置区域 -->
-            <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">數據源設定</label>
-                
-                <!-- 批量操作按钮 -->
-                <div class="flex space-x-2 mb-3">
-                    <button onclick="selectAllAPIs(true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全選</button>
-                    <button onclick="selectAllAPIs(false)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">取消全選</button>
-                    <button onclick="selectAllAPIs(true, true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全選普通資源</button>
-                </div>
-                
-                <!-- API选择区域 - 使用滚动区域 -->
-                <div class="max-h-40 overflow-y-auto bg-[#191919] p-2 rounded-lg mb-3">
-                    <div id="apiCheckboxes">
-                        <!-- 这里将动态插入API复选框 -->
-                    </div>
-                </div>
-                
-                <!-- API信息显示 -->
-                <div class="text-xs text-gray-500 flex justify-between items-center">
-                    <span>已選API數量：<span id="selectedApiCount" class="text-white">0</span></span>
-                    <span id="siteStatus" class="ml-2"></span>
-                </div>
-            </div>
 
-            <!-- 自定义API管理区域 -->
-            <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                <div class="flex justify-between items-center mb-2">
-                    <label class="block text-sm font-medium text-gray-400 border-b border-[#333] w-full pb-1">自訂API</label>
-                    <button onclick="showAddCustomApiForm()" class="bg-[#333] hover:bg-[#444] text-white w-6 h-6 rounded-full text-center leading-none text-lg ml-1">+</button>
-                </div>
-                <div id="customApisList" class="max-h-32 overflow-y-auto mb-2">
-                    <!-- 自定义API将显示在这里 -->
-                </div>
-                
-                <!-- 添加自定义API表单 (默认隐藏) -->
-                <div id="addCustomApiForm" class="hidden mt-2 p-2 bg-[#191919] rounded-lg">
-                    <input type="text" id="customApiName" placeholder="API名称" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                    <input type="text" id="customApiUrl" placeholder="https://abc.com" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                    <!-- 新增 detail 地址输入框 -->
-                    <input type="text" id="customApiDetail" placeholder="detail地址（可选）" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                    <div class="flex space-x-2">
-                        <button onclick="addCustomApi()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">新增</button>
-                        <button onclick="cancelAddCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
+        <div id="historyList" class="flex-1 overflow-y-auto pr-1">
+            <div class="text-center text-[#71717a] py-12 text-sm">暂无观看记录</div>
+        </div>
+
+        <div class="pt-4 mt-2 border-t border-white/[0.07]">
+            <button type="button" onclick="clearViewingHistory()" class="btn-danger-subtle w-full">
+                清空观看记录
+            </button>
+        </div>
+    </aside>
+
+    <!-- 设置与数据源侧边栏 -->
+    <aside id="settingsPanel" class="settings-panel fixed right-0 top-0 h-full w-80 sm:w-96 max-w-[90vw] p-5 z-40 overflow-y-auto" aria-label="设置面板" aria-hidden="true">
+        <div class="flex justify-between items-center pb-4 mb-5 border-b border-white/[0.07]">
+            <div>
+                <h3 class="text-base font-semibold text-[#f4f4f5]">片源与偏好设置</h3>
+                <p class="text-xs text-[#71717a] mt-0.5">管理聚合检索接口与过滤策略</p>
+            </div>
+            <button type="button" onclick="toggleSettings()" class="close-btn" aria-label="关闭设置">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+
+        <div class="space-y-4">
+            <!-- 数据源设置 -->
+            <section class="p-3.5 bg-[#131317] border border-white/[0.07] rounded-xl">
+                <div class="flex items-center justify-between mb-3 pb-2 border-b border-white/[0.06]">
+                    <span class="text-xs font-semibold tracking-wide text-[#a1a1aa]">内置片源选择</span>
+                    <div class="text-xs text-[#71717a]">
+                        已选 <span id="selectedApiCount" class="text-[#f4f4f5] font-semibold">0</span> 个
+                        <span id="siteStatus" class="ml-1"></span>
                     </div>
                 </div>
-            </div>
-            
-            <!-- 内容过滤设置区域 -->
-            <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">功能開關</label>
-                
-                <!-- 黄色内容过滤开关 -->
-                <div class="flex flex-col mb-3 pb-3 border-b border-[#222] relative">
-                    <div class="flex items-center justify-between">
+
+                <div class="flex flex-wrap gap-1.5 mb-3">
+                    <button type="button" onclick="selectAllAPIs(true)" class="px-2.5 py-1 bg-[#1b1b21] hover:bg-[#24242c] border border-white/[0.07] text-[#e4e4e7] text-xs rounded-md transition-colors">全选</button>
+                    <button type="button" onclick="selectAllAPIs(false)" class="px-2.5 py-1 bg-[#1b1b21] hover:bg-[#24242c] border border-white/[0.07] text-[#e4e4e7] text-xs rounded-md transition-colors">全不选</button>
+                    <button type="button" onclick="selectAllAPIs(true, true)" class="px-2.5 py-1 bg-[#1b1b21] hover:bg-[#24242c] border border-white/[0.07] text-[#e4e4e7] text-xs rounded-md transition-colors">仅选常规源</button>
+                </div>
+
+                <div class="max-h-48 overflow-y-auto bg-[#0d0d10] border border-white/[0.05] p-2.5 rounded-lg">
+                    <div id="apiCheckboxes"></div>
+                </div>
+            </section>
+
+            <!-- 自定义 API 管理 -->
+            <section class="p-3.5 bg-[#131317] border border-white/[0.07] rounded-xl">
+                <div class="flex justify-between items-center mb-2.5 pb-2 border-b border-white/[0.06]">
+                    <span class="text-xs font-semibold tracking-wide text-[#a1a1aa]">自定义接口</span>
+                    <button type="button" onclick="showAddCustomApiForm()" class="px-2 py-0.5 bg-[#1b1b21] hover:bg-[#24242c] border border-white/[0.08] text-[#e4e4e7] rounded text-xs transition-colors">
+                        新增接口
+                    </button>
+                </div>
+
+                <div id="customApisList" class="max-h-36 overflow-y-auto space-y-1.5"></div>
+
+                <div id="addCustomApiForm" class="hidden mt-3 p-3 bg-[#0d0d10] border border-white/[0.07] rounded-lg space-y-2">
+                    <input type="text" id="customApiName" placeholder="接口名称（例如：自有采集站）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
+                    <input type="text" id="customApiUrl" placeholder="https://example.com/api.php/provide/vod" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
+                    <input type="text" id="customApiDetail" placeholder="详情页地址（可选）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
+                    <div class="flex gap-2 pt-1">
+                        <button type="button" onclick="addCustomApi()" class="btn-primary !py-1.5 !px-3 !text-xs">添加</button>
+                        <button type="button" onclick="cancelAddCustomApi()" class="btn-secondary !py-1.5 !px-3 !text-xs">取消</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 内容与播放过滤 -->
+            <section class="p-3.5 bg-[#131317] border border-white/[0.07] rounded-xl space-y-3">
+                <div class="pb-2 border-b border-white/[0.06]">
+                    <span class="text-xs font-semibold tracking-wide text-[#a1a1aa]">内容与播放过滤</span>
+                </div>
+
+                <div class="flex flex-col pb-3 border-b border-white/[0.05] relative">
+                    <div class="flex items-center justify-between gap-3">
                         <div>
-                            <label class="text-sm font-medium text-gray-400">過濾不當重新導向行為</label>
-                            <p class="text-xs text-gray-500 mt-1 filter-description">過濾違反道德倫理及法規的內容</p>
+                            <label for="yellowFilterToggle" class="text-sm font-medium text-[#e4e4e7]">敏感分类过滤</label>
+                            <p class="text-xs text-[#71717a] mt-0.5 filter-description">自动屏蔽伦理与违规分类条目</p>
                         </div>
-                        <div class="relative inline-block w-12 align-middle select-none">
+                        <div class="relative inline-block w-11 h-6 align-middle select-none flex-shrink-0">
                             <input type="checkbox" id="yellowFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                            <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
+                            <div class="toggle-bg bg-[#27272f] w-11 h-6 rounded-full"></div>
+                            <div class="toggle-dot absolute w-4 h-4 bg-[#f4f4f5] rounded-full top-1 left-1"></div>
                         </div>
                     </div>
-                    <!-- 警告提示将在这里动态插入 -->
                 </div>
-                
-                <!-- 广告过滤开关 -->
-                <div class="flex items-center justify-between">
+
+                <div class="flex items-center justify-between gap-3">
                     <div>
-                        <label class="text-sm font-medium text-gray-400">分段廣告過濾</label>
-                        <p class="text-xs text-gray-500 mt-1">關閉可減少舊版瀏覽器延遲</p>
+                        <label for="adFilterToggle" class="text-sm font-medium text-[#e4e4e7]">HLS 分片广告过滤</label>
+                        <p class="text-xs text-[#71717a] mt-0.5">移除流媒体切片中的异常插播标记</p>
                     </div>
-                    <div class="relative inline-block w-12 align-middle select-none">
+                    <div class="relative inline-block w-11 h-6 align-middle select-none flex-shrink-0">
                         <input type="checkbox" id="adFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                        <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                        <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
+                        <div class="toggle-bg bg-[#27272f] w-11 h-6 rounded-full"></div>
+                        <div class="toggle-dot absolute w-4 h-4 bg-[#f4f4f5] rounded-full top-1 left-1"></div>
                     </div>
                 </div>
-               </div>
+            </section>
 
-            <!-- 一般功能区域 -->
-            <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">一般功能</label>
-                <button onclick="importConfig()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg mb-2">导入配置</button>
-                <button onclick="exportConfig()" class="px-4 py-2 mb-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">导出配置</button>
-                <button onclick="clearLocalStorage()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">清除Cookie</button>
-            </div>
+            <!-- 数据备份与维护 -->
+            <section class="p-3.5 bg-[#131317] border border-white/[0.07] rounded-xl">
+                <div class="pb-2 mb-3 border-b border-white/[0.06]">
+                    <span class="text-xs font-semibold tracking-wide text-[#a1a1aa]">配置备份与缓存</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mb-2">
+                    <button type="button" onclick="importConfig()" class="btn-secondary w-full !text-xs">导入配置</button>
+                    <button type="button" onclick="exportConfig()" class="btn-secondary w-full !text-xs">导出配置</button>
+                </div>
+                <button type="button" onclick="clearLocalStorage()" class="btn-danger-subtle w-full !text-xs">清除本地缓存与重置</button>
+            </section>
         </div>
-    </div>
+    </aside>
 
-    <div class="container mx-auto px-4 py-8 flex flex-col h-screen">
-        <div class="flex-1 flex flex-col">
-            <!-- 网站标志和口号 -->
-            <header class="text-center mb-2">
-                <div class="flex justify-center items-center mb-4">
-                    <a href="#" onclick="resetToHome(); return false;" class="flex items-center">
-                        <svg class="w-10 h-10 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+    <!-- 主内容容器 -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-14 flex-1">
+        <!-- 全局搜索栏 -->
+        <section id="searchArea" class="mb-7">
+            <div class="max-w-3xl mx-auto">
+                <div class="search-command-bar">
+                    <svg class="search-command-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M21 21l-4.35-4.35M16.65 10.825a5.825 5.825 0 11-11.65 0 5.825 5.825 0 0111.65 0z"></path>
+                    </svg>
+                    <input type="text"
+                           id="searchInput"
+                           class="search-command-input"
+                           placeholder="搜索片名、剧集、动漫、导演或主演..."
+                           autocomplete="off"
+                           aria-label="影视搜索框"
+                           oninput="toggleClearButton()">
+                    <button type="button"
+                            id="clearSearchInput"
+                            class="search-clear-btn hidden"
+                            onclick="clearSearchInput()"
+                            aria-label="清空搜索框"
+                            title="清空输入">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                         </svg>
-                        <h1 class="text-5xl font-bold gradient-text">IIEAO 開源觀影</h1>
-                    </a>
+                    </button>
+                    <button type="button" onclick="search()" class="search-submit-btn" aria-label="搜索">
+                        搜索
+                    </button>
                 </div>
-                <p class="text-gray-400 mb-8" style="color: #98af;">做人，就係用自己鍾意嘅方式等死。</p>
-            </header>
-            
 
-            <div id="searchArea" class="flex-1 flex flex-col items-center justify-center">
-                <div class="w-full max-w-2xl">
-                    <div class="flex items-stretch mb-3 h-14 shadow-lg rounded-lg overflow-hidden">
-                        <!-- 首页按钮 -->
-                        <button onclick="resetToHome()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors" 
-                                aria-label="返回首页" title="返回首页">
-                            首頁
-                        </button>
-                        <!-- 搜索输入 -->
-                        <input type="text" 
-                               id="searchInput" 
-                               class="flex-1 bg-[#111] border-y border-[#333] text-white px-6 py-0 focus:outline-none transition-colors" 
-                               placeholder="搵下你鍾意嘅片..." 
-                               autocomplete="off"
-                               aria-label="视频搜索框"
-                               oninput="toggleClearButton()">
-                        <!-- 清空按钮 -->
-                        <button id="clearSearchInput" 
-                                class="flex pr-2 bg-[#111] border-y border-[#333] items-center justify-center text-gray-400 hover:text-white hidden"
-                                onclick="clearSearchInput()"
-                                aria-label="清空搜索框"
-                                title="清空搜索框">
-                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-                            </svg>
-                        </button>
-                        <!-- 搜索按钮 -->
-                        <button onclick="search()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors" 
-                                aria-label="搜索按钮">
-                            搜尋
-                        </button>
-                    </div>
-                    
-                    <!-- 添加最近搜索记录部分 -->
-                    <div id="recentSearches" class="mt-4 flex flex-wrap gap-2" aria-label="最近搜索记录">
-                        <!-- 这里会动态插入最近的搜索记录 -->
-                    </div>
-                </div>
+                <!-- 最近搜索记录 -->
+                <div id="recentSearches" class="mt-3 flex flex-wrap items-center gap-2" aria-label="最近搜索记录"></div>
             </div>
-            
-            <!-- 搜索结果：初始隐藏 -->
-            <div id="resultsArea" class="w-full hidden">
-                <div class="mx-auto max-w-7xl px-2"> <!-- 添加最大宽度限制并居中 -->
-                    <div class="flex justify-end items-center mb-4">
-                        <div class="text-sm text-gray-400">
-                            <span id="searchResultsCount">0</span> 個結果
+        </section>
+
+        <!-- 首页海报墙视图 -->
+        <section id="posterWallArea" class="space-y-8">
+            <!-- 焦点推荐横幅 -->
+            <div id="heroSpotlight" class="hero-spotlight hidden">
+                <div id="heroBackdrop" class="hero-backdrop"></div>
+                <div class="hero-vignette"></div>
+                <div class="hero-content">
+                    <div class="flex-1 min-w-0">
+                        <div class="hero-eyebrow">
+                            <span class="hero-eyebrow-dot"></span>
+                            <span>院线片单 · 实时同步</span>
+                        </div>
+                        <h1 id="heroTitle" class="hero-title">正在同步片单...</h1>
+                        <div id="heroMeta" class="hero-meta-row"></div>
+                        <p id="heroDesc" class="hero-desc"></p>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <button type="button" id="heroPlayBtn" class="btn-primary">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M8 5.14v14l11-7-11-7z"></path>
+                                </svg>
+                                <span>查看选集与播放</span>
+                            </button>
+                            <button type="button" onclick="cycleHeroSpotlight()" class="btn-secondary">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                                </svg>
+                                <span>切换推荐</span>
+                            </button>
                         </div>
                     </div>
-                    <!-- 修改网格布局以适应大一些的横向卡片 -->
-                    <div id="results" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                        <!-- 结果将在这里动态生成 -->
-                    </div>
+                    <div id="heroPosterWrap" class="hero-poster-card"></div>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <!-- 页脚区域 -->
-    <footer class="footer mt-8 py-6 border-t border-[#333] bg-[#0a0a0a]">
-        <div class="container mx-auto px-4">
-            <div class="flex flex-col md:flex-row justify-between items-center">
-                <div class="mb-4 md:mb-0">
-                    <div class="flex items-center justify-center md:justify-start">
-                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+            <!-- 继续观看（有历史记录时自动展示） -->
+            <div id="continueWatchingSection" class="hidden">
+                <div class="flex items-center justify-between mb-3.5">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base sm:text-lg font-semibold text-[#f4f4f5] tracking-tight">继续观看</h2>
+                        <span class="text-xs text-[#71717a]">接着上次进度播放</span>
+                    </div>
+                    <button type="button" onclick="toggleHistory(event)" class="text-xs text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors">
+                        全部记录
+                    </button>
+                </div>
+                <div id="continueWatchingGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+            </div>
+
+            <!-- 海报墙主区域 -->
+            <div>
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3.5 mb-5 pb-3.5 border-b border-white/[0.07]">
+                    <div id="posterCategoryTabs" class="category-tabs" role="tablist" aria-label="影视分类筛选">
+                        <button type="button" class="category-tab active" data-category="all" onclick="switchPosterCategory('all')">全部推荐</button>
+                        <button type="button" class="category-tab" data-category="movie" onclick="switchPosterCategory('movie')">电影</button>
+                        <button type="button" class="category-tab" data-category="tv" onclick="switchPosterCategory('tv')">连续剧</button>
+                        <button type="button" class="category-tab" data-category="anime" onclick="switchPosterCategory('anime')">动漫</button>
+                        <button type="button" class="category-tab" data-category="variety" onclick="switchPosterCategory('variety')">综艺</button>
+                        <button type="button" class="category-tab" data-category="short" onclick="switchPosterCategory('short')">短剧与纪实</button>
+                    </div>
+
+                    <div class="flex items-center justify-between md:justify-end gap-2 flex-shrink-0">
+                        <select id="posterSourceSelect" class="source-select" aria-label="海报墙数据源" onchange="handlePosterSourceChange(this.value)">
+                            <option value="all">聚合精选片源</option>
+                        </select>
+                        <button type="button" onclick="refreshPosterWall()" class="icon-btn !h-[34px]" title="换一批海报">
+                            <svg id="posterRefreshIcon" class="w-3.5 h-3.5 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                            </svg>
+                            <span>换一批</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 海报网格 -->
+                <div id="posterWallGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+
+                <!-- 加载更多 -->
+                <div id="posterLoadMoreWrap" class="mt-10 text-center hidden">
+                    <button type="button" id="posterLoadMoreBtn" onclick="loadMorePosters()" class="btn-secondary !px-7 !py-2.5">
+                        加载更多影片
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 搜索结果视图（默认隐藏） -->
+        <section id="resultsArea" class="w-full hidden">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3.5 border-b border-white/[0.07]">
+                <div class="flex items-center gap-3">
+                    <button type="button" onclick="resetToHome()" class="btn-secondary !py-1.5 !px-3 !text-xs" aria-label="返回海报墙">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
                         </svg>
-                        <span class="gradient-text font-bold">OPEN SOURCE MOVIE</span>
-                    </div>
-                    <p class="text-gray-500 text-sm mt-2 text-center md:text-left" style="color: #eeeeee;">2026©️Charles | Millychck@gmail.com</p>
-                </div>
-                
-                <div class="text-center md:text-right">
-                    <p class="text-gray-500 text-sm max-w-md" style="color: #eeeeee;">
-                        法律豁免：<br>
-                        LibreSpark<br>
-                        WEB：©️Charles<br>
-                    </p>
-                    <div class="mt-2 flex justify-center md:justify-end space-x-4">
+                        <span>返回海报墙</span>
+                    </button>
+                    <div>
+                        <h2 id="searchResultTitle" class="text-base sm:text-lg font-semibold text-[#f4f4f5]">搜索结果</h2>
                     </div>
                 </div>
+                <div class="text-xs text-[#a1a1aa]">
+                    共检索到 <span id="searchResultsCount" class="text-[#f4f4f5] font-semibold">0</span> 部相关影片
+                </div>
+            </div>
+
+            <!-- 按来源快捷筛选栏 -->
+            <div id="searchSourceFilters" class="source-filter-bar mb-5 hidden"></div>
+
+            <!-- 搜索结果海报网格 -->
+            <div id="results" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+        </section>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="footer py-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
+            <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
+                <div class="flex items-center gap-2 text-[#a1a1aa] font-semibold tracking-wider">
+                    <svg class="w-4 h-4 text-[#d4a853]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
+                    </svg>
+                    <span>IIEAO OPEN SOURCE MOVIE</span>
+                </div>
+                <span>2026 &copy; Charles &middot; Millychck@gmail.com</span>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <span>基于 LibreSpark 开源架构</span>
+                <span class="text-white/15">|</span>
+                <a href="privacy.html" class="text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors">隐私政策</a>
             </div>
         </div>
     </footer>
 
-    <!-- 详情模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/95 hidden flex items-center justify-center transition-opacity duration-300 z-40">
-        <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-4xl border border-[#333] max-h-[90vh] flex flex-col">
-            <div class="flex justify-between items-center mb-6 flex-none">
-                <h2 id="modalTitle" class="text-2xl font-bold gradient-text break-words pr-4 max-w-[80%]"></h2>
-                <button onclick="closeModal()" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
+    <!-- 影视详情与选集模态框 -->
+    <div id="modal" class="fixed inset-0 bg-black/80 hidden flex items-center justify-center p-4 z-40">
+        <div class="modal-shell w-full max-w-4xl max-h-[88vh] flex flex-col p-5 sm:p-7">
+            <div class="flex justify-between items-start gap-4 mb-5 flex-none">
+                <h2 id="modalTitle" class="text-lg sm:text-xl font-bold text-[#f4f4f5] break-words leading-snug"></h2>
+                <button type="button" onclick="closeModal()" class="close-btn" aria-label="关闭详情">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
             </div>
-            <div id="modalContent" class="overflow-auto flex-1 min-h-0">
-                <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
-                </div>
-            </div>
+            <div id="modalContent" class="overflow-y-auto flex-1 min-h-0 pr-1"></div>
         </div>
     </div>
 
     <!-- 密码验证弹窗 -->
-    <div id="passwordModal" class="fixed inset-0 bg-black/95 hidden items-center justify-center z-[65] transition-opacity duration-300">
-        <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-md border border-[#333] max-h-[90vh] flex flex-col">
-            <div class="flex justify-between items-center mb-6 flex-none">
-                <h2 class="text-2xl font-bold gradient-text">身份驗證</h2>
-            </div>
-            <div class="mb-6">
-                <p class="text-gray-300 mb-4">請輸入密碼繼續訪問</p>
-                <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
-                    <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                    <input type="password" id="passwordInput" class="w-full bg-[#111] border border-[#333] text-white px-4 py-3 rounded-lg focus:outline-none focus:border-white transition-colors" placeholder="密码..." autocomplete="new-password">
-                    <button id="passwordSubmitBtn" type="submit" class="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">確認</button>
-                </form>
-                <p id="passwordError" class="text-red-500 mt-2 hidden">密碼錯誤，請重試</p>
-            </div>
+    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[65]">
+        <div class="modal-shell w-full max-w-md p-6 sm:p-7">
+            <h2 class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
+            <p class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入授权密码继续浏览。</p>
+            <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
+                <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
+                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入访问密码" autocomplete="new-password">
+                <button id="passwordSubmitBtn" type="submit" class="btn-primary w-full mt-4 !py-2.5">验证并进入</button>
+            </form>
+            <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">密码不正确，请核对后重试。</p>
         </div>
     </div>
 
-    <!-- 版权声明弹窗 -->
-    <div id="disclaimerModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-[60]">
-        <div class="bg-[#111] p-8 rounded-lg border border-[#333] w-11/12 max-w-2xl max-h-[90vh] overflow-y-auto">
-            <h2 class="text-2xl font-bold gradient-text mb-6 text-center">免責聲明</h2>
-            <div class="text-gray-300 space-y-4">
-                <p>
-                    歡迎使用 OPEN SOURCE MOVIE。開始使用前，請先閱讀並同意開源協議：
-                </p>
-                <p>
-                    <strong class="text-blue-400">使用聲明：</strong> Apache 2.0 開源協議允許自由使用、修改、分發及商用。
-                </p>
-                <p>
-                    <strong class="text-blue-400">專利保護：</strong> 貢獻者自動授予專利授權，降低侵權風險。
-                </p>
-                <p>
-                    <strong class="text-blue-400">版權標註：</strong> 保留原有版權聲明及協議條款，並註明修改內容。
-                </p>
-                <p>
-                    <strong class="text-blue-400">專案開源團隊地址：</strong> github&LibreSpark
-                </p>
-                <p>
-                    <strong class="text-blue-400">專案Fork者地址：</strong> github&xuanxi369
-                </p>
-                <p>
-                    <strong class="text-blue-400">FORK者聲明：</strong> 對於用戶的使用行為，本方不承擔任何法律責任
-                </p>
-                <p>
-                    <strong class="text-blue-400">FORK者：</strong> 2026©Charles | Millychck@gmail.com
+    <!-- 免责声明弹窗 -->
+    <div id="disclaimerModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[60]">
+        <div class="modal-shell w-full max-w-xl max-h-[88vh] overflow-y-auto p-6 sm:p-8">
+            <h2 class="text-xl font-bold text-[#f4f4f5] mb-4">开源协议与免责声明</h2>
+            <div class="text-sm text-[#a1a1aa] space-y-3 leading-relaxed">
+                <p>欢迎使用 IIEAO 开源观影平台。在继续使用前，请知悉以下条款：</p>
+                <p><strong class="text-[#e4e4e7]">开源许可：</strong>本项目遵循 Apache 2.0 开源协议，允许在保留版权与协议声明的前提下自由使用、修改与分发。</p>
+                <p><strong class="text-[#e4e4e7]">技术性质：</strong>本平台仅提供公开影视接口的前端检索与播放器解析能力，不存储、不制作、不上传任何音视频文件。</p>
+                <p><strong class="text-[#e4e4e7]">免责说明：</strong>所有检索内容均来自第三方公开采集接口，使用者应自行遵守所在地法律法规，维护方不对第三方外部资源承担责任。</p>
+                <p class="text-xs text-[#71717a] pt-2 border-t border-white/[0.07]">
+                    开源上游：LibreSpark &middot; 维护与重构：2026 &copy; Charles (Millychck@gmail.com)
                 </p>
             </div>
-            <div class="mt-6 flex justify-center">
-                <button id="acceptDisclaimerBtn" class="px-6 py-3 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white font-semibold rounded-lg hover:shadow-lg transition-all duration-300">
-                    我已了解並接受
+            <div class="mt-6 flex justify-end">
+                <button type="button" id="acceptDisclaimerBtn" class="btn-primary !px-6 !py-2.5">
+                    我已阅读并同意
                 </button>
             </div>
         </div>
     </div>
 
-    <!-- 错误提示框 -->
-    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 opacity-0 -translate-y-full z-50">
+    <!-- 全局轻提示 Toast -->
+    <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 px-5 py-2.5 opacity-0 -translate-y-4 transition-all duration-300">
         <p id="toastMessage"></p>
     </div>
 
-    <!-- 添加 loading 提示框 -->
-    <div id="loading" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50">
-        <div class="bg-[#111] p-8 rounded-lg border border-[#333] flex items-center space-x-4">
-            <div class="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
-            <p class="text-white text-lg">載入中...</p>
+    <!-- 全局加载遮罩 -->
+    <div id="loading" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50">
+        <div class="bg-[#131317] px-6 py-4 rounded-xl border border-white/[0.1] flex items-center gap-3.5 shadow-2xl">
+            <div class="w-5 h-5 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
+            <p class="text-[#f4f4f5] text-sm font-medium">正在处理请求...</p>
         </div>
     </div>
 
-    <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
+    <!-- 脚本引入 -->
     <script src="libs/sha256.min.js"></script>
     <script>
-        // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
     <script src="js/config.js"></script>
@@ -359,25 +428,15 @@
     <script src="js/password.js"></script>
     <script src="js/search.js"></script>
     <script src="js/app.js"></script>
-
-    <!-- PWA 注册 -->
     <script src="js/pwa-register.js"></script>
 
-    <!-- 环境变量注入脚本 -->
+    <!-- 服务端环境变量注入点（请勿改动占位符格式） -->
     <script>
-        // 创建全局环境变量对象
         window.__ENV__ = window.__ENV__ || {};
-        
-        // 注入服务器端环境变量 (将由服务器端替换)
-        // PASSWORD 变量将在这里被服务器端注入
         window.__ENV__.PASSWORD = "{{PASSWORD}}";
         window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";
     </script>
 
-    <!-- 添加弹窗和URL搜索参数处理脚本 -->
     <script src="js/index-page.js"></script>
 </body>
 </html>
-
-
-
