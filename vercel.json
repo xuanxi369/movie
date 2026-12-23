@@ -9,12 +9,24 @@
       "destination": "/index.html"
     },
     {
+      "source": "/player",
+      "destination": "/player.html"
+    },
+    {
       "source": "/player.html",
       "destination": "/player.html"
     },
     {
       "source": "/player.html/:path*",
       "destination": "/player.html"
+    },
+    {
+      "source": "/watch",
+      "destination": "/watch.html"
+    },
+    {
+      "source": "/watch.html",
+      "destination": "/watch.html"
     },
     {
       "source": "/:path*",

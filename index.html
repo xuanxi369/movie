@@ -25,7 +25,7 @@
 
     <!-- 顶部固定导航栏 -->
     <header class="site-header">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="site-container px-4 sm:px-6 lg:px-8 h-16 sm:h-[68px] flex items-center justify-between gap-3">
             <a href="/" onclick="resetToHome(); return false;" class="brand-mark" aria-label="返回首页">
                 <span class="brand-badge">
                     <img src="image/icon-128.png" alt="IIEAO" class="brand-logo-img">
@@ -185,10 +185,10 @@
     </aside>
 
     <!-- 主内容容器 -->
-    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-14 flex-1">
+    <main class="site-container px-4 sm:px-6 lg:px-8 pt-7 pb-16 flex-1">
         <!-- 全局搜索栏 -->
-        <section id="searchArea" class="mb-7">
-            <div class="max-w-3xl mx-auto">
+        <section id="searchArea" class="mb-8">
+            <div class="max-w-4xl mx-auto">
                 <div class="search-command-bar">
                     <svg class="search-command-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M21 21l-4.35-4.35M16.65 10.825a5.825 5.825 0 11-11.65 0 5.825 5.825 0 0111.65 0z"></path>
@@ -284,7 +284,7 @@
                         <select id="posterSourceSelect" class="source-select" aria-label="海报墙数据源" onchange="handlePosterSourceChange(this.value)">
                             <option value="all">聚合精选片源</option>
                         </select>
-                        <button type="button" onclick="refreshPosterWall()" class="icon-btn !h-[34px]" title="换一批海报">
+                        <button type="button" onclick="refreshPosterWall()" class="icon-btn !h-[36px]" title="换一批海报">
                             <svg id="posterRefreshIcon" class="w-3.5 h-3.5 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
                             </svg>
@@ -334,7 +334,7 @@
 
     <!-- 页脚 -->
     <footer class="footer py-8">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
+        <div class="site-container px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
             <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
                 <div class="flex items-center gap-2 text-[#a1a1aa] font-semibold tracking-wider">
                     <img src="image/icon-32.png" alt="IIEAO" class="footer-brand-logo">
@@ -353,7 +353,7 @@
 
     <!-- 影视详情与选集模态框 -->
     <div id="modal" class="fixed inset-0 bg-black/80 hidden flex items-center justify-center p-4 z-40">
-        <div class="modal-shell w-full max-w-4xl max-h-[88vh] flex flex-col p-5 sm:p-7">
+        <div class="modal-shell w-full max-w-5xl max-h-[88vh] flex flex-col p-5 sm:p-7">
             <div class="flex justify-between items-start gap-4 mb-5 flex-none">
                 <h2 id="modalTitle" class="text-lg sm:text-xl font-bold text-[#f4f4f5] break-words leading-snug"></h2>
                 <button type="button" onclick="closeModal()" class="close-btn" aria-label="关闭详情">
@@ -367,16 +367,16 @@
     </div>
 
     <!-- 密码验证弹窗 -->
-    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[65]">
+    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[9500]">
         <div class="modal-shell w-full max-w-md p-6 sm:p-7">
-            <h2 class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
-            <p class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入授权密码继续浏览。</p>
+            <h2 id="passwordModalTitle" class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
+            <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续浏览。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                 <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入访问密码" autocomplete="new-password">
+                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
                 <button id="passwordSubmitBtn" type="submit" class="btn-primary w-full mt-4 !py-2.5">验证并进入</button>
             </form>
-            <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">密码不正确，请核对后重试。</p>
+            <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">识别码不正确，请核对后重试。</p>
         </div>
     </div>
 
@@ -414,6 +414,13 @@
         </div>
     </div>
 
+    <!-- 服务端环境变量注入点（请勿改动占位符格式） -->
+    <script>
+        window.__ENV__ = window.__ENV__ || {};
+        window.__ENV__.PASSWORD = "{{PASSWORD}}";
+        window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";
+    </script>
+
     <!-- 脚本引入 -->
     <script src="libs/sha256.min.js"></script>
     <script>
@@ -426,14 +433,6 @@
     <script src="js/search.js"></script>
     <script src="js/app.js"></script>
     <script src="js/pwa-register.js"></script>
-
-    <!-- 服务端环境变量注入点（请勿改动占位符格式） -->
-    <script>
-        window.__ENV__ = window.__ENV__ || {};
-        window.__ENV__.PASSWORD = "{{PASSWORD}}";
-        window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";
-    </script>
-
     <script src="js/index-page.js"></script>
 </body>
 </html>

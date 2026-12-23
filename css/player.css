@@ -50,7 +50,13 @@ body {
 /* 核心放映容器 */
 .player-container {
     width: 100%;
-    max-width: 1120px;
+    max-width: 1380px;
+    margin: 0 auto;
+}
+
+.player-header-inner {
+    width: 100%;
+    max-width: 1380px;
     margin: 0 auto;
 }
 
@@ -68,7 +74,7 @@ body {
     width: 100% !important;
     height: auto !important;
     aspect-ratio: 16 / 9 !important;
-    max-height: 74vh;
+    max-height: 78vh;
     background-color: #040406 !important;
     position: relative !important;
     display: block !important;
@@ -177,7 +183,7 @@ body {
     background-color: #131317;
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 14px;
-    padding: 1rem 1.15rem;
+    padding: 1.15rem 1.35rem;
 }
 
 /* 片源信息栏 */
@@ -369,8 +375,8 @@ input:checked + .slider:before {
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
-    padding: 0.5rem 0.6rem;
-    font-size: 0.82rem;
+    padding: 0.55rem 0.65rem;
+    font-size: 0.85rem;
     font-weight: 500;
     color: #d4d4d8;
     background-color: #18181e;

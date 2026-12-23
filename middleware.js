@@ -1,57 +1,45 @@
-import { sha256 } from './js/sha256.js'; // 需新建或引入SHA-256实现
+import { sha256 } from './js/sha256.js';
 
-// Vercel Middleware to inject environment variables
+const STATIC_ASSET_EXT = /\.(?:js|mjs|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|json|webmanifest|map|txt|xml|mp4|m3u8|ts)$/i;
+
+// Vercel Middleware: 为所有 HTML 路由（含 /player、/watch 等 Clean URLs）注入识别码哈希
 export default async function middleware(request) {
-  // Get the URL from the request
   const url = new URL(request.url);
-  
-  // Only process HTML pages
-  const isHtmlPage = url.pathname.endsWith('.html') || url.pathname.endsWith('/');
-  if (!isHtmlPage) {
-    return; // Let the request pass through unchanged
+
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/proxy/') ||
+    STATIC_ASSET_EXT.test(url.pathname)
+  ) {
+    return;
   }
 
-  // Fetch the original response
   const response = await fetch(request);
-  
-  // Check if it's an HTML response
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('text/html')) {
-    return response; // Return the original response if not HTML
+    return response;
   }
 
-  // Get the HTML content
   const originalHtml = await response.text();
-  
-  // Replace the placeholder with actual environment variable
-  // If PASSWORD is not set, replace with empty string
+
   const password = process.env.PASSWORD || '';
-  let passwordHash = '';
-  if (password) {
-    passwordHash = await sha256(password);
-  }
+  const passwordHash = password ? await sha256(password) : '';
 
   const adminpassword = process.env.ADMINPASSWORD || '';
-  let adminpasswordHash = '';
-  if (adminpassword) {
-    adminpasswordHash = await sha256(adminpassword); // 修复变量名
-  }
-  
-  let modifiedHtml = originalHtml
-    .replace(
-      'window.__ENV__.PASSWORD = "{{PASSWORD}}";',
-      `window.__ENV__.PASSWORD = "${passwordHash}"; // SHA-256 hash`
-    )
-    .replace(
-      'window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";',
-      `window.__ENV__.ADMINPASSWORD = "${adminpasswordHash}"; // SHA-256 hash`
-    );
+  const adminpasswordHash = adminpassword ? await sha256(adminpassword) : '';
 
-  // 修复Response构造
+  const modifiedHtml = originalHtml
+    .replaceAll('{{PASSWORD}}', passwordHash)
+    .replaceAll('{{ADMINPASSWORD}}', adminpasswordHash);
+
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  headers.set('Pragma', 'no-cache');
+
   return new Response(modifiedHtml, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers
+    headers
   });
 }
 

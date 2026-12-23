@@ -471,6 +471,12 @@ function deleteHistoryItem(encodedUrl) {
 }
 
 async function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
+    if (window.isPasswordProtected && window.isPasswordVerified) {
+        if (window.isPasswordProtected() && !window.isPasswordVerified()) {
+            showPasswordModal && showPasswordModal();
+            return;
+        }
+    }
     try {
         let episodesList = [];
         let historyItem = null;
@@ -545,6 +551,13 @@ async function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
         const sourceNameForUrl = historyItem ? historyItem.sourceName : (new URLSearchParams(new URL(url, window.location.origin).search)).get('source');
         const sourceCodeForUrl = historyItem ? historyItem.sourceCode || historyItem.sourceName : (new URLSearchParams(new URL(url, window.location.origin).search)).get('source_code');
         const idForUrl = historyItem ? historyItem.vod_id : '';
+
+        if (episodesList.length > 0) {
+            try {
+                localStorage.setItem('currentPlayingId', String(idForUrl || ''));
+                localStorage.setItem('currentPlayingSource', String(sourceCodeForUrl || sourceNameForUrl || ''));
+            } catch (e) {}
+        }
 
         if (url.includes('player.html') || url.includes('watch.html')) {
             try {

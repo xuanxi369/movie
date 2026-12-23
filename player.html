@@ -25,7 +25,7 @@
 <body class="page-bg">
     <!-- 顶部固定播放导航栏 -->
     <header class="player-header-fixed">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-3">
+        <div class="player-header-inner px-3 sm:px-6 h-full flex items-center justify-between gap-3">
             <button id="homeButton" type="button" class="brand-mark cursor-pointer bg-transparent border-0 p-0 flex-shrink-0" aria-label="返回首页">
                 <span class="brand-badge">
                     <img src="image/icon-128.png" alt="IIEAO" class="brand-logo-img">
@@ -48,14 +48,14 @@
     <!-- 密码验证弹窗 -->
     <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[9500]">
         <div class="modal-shell w-full max-w-md p-6 sm:p-7">
-            <h2 class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
-            <p class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入授权密码继续观看。</p>
+            <h2 id="passwordModalTitle" class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
+            <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续观看。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                 <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入访问密码" autocomplete="new-password">
+                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
                 <button id="passwordSubmitBtn" type="submit" class="btn-primary w-full mt-4 !py-2.5">验证并播放</button>
             </form>
-            <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">密码不正确，请核对后重试。</p>
+            <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">识别码不正确，请核对后重试。</p>
         </div>
     </div>
 
@@ -182,7 +182,7 @@
 
     <!-- 页脚 -->
     <footer class="footer py-7 mt-6">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
+        <div class="player-header-inner px-3 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
             <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
                 <div class="flex items-center gap-2 text-[#a1a1aa] font-semibold tracking-wider">
                     <img src="image/icon-32.png" alt="IIEAO" class="footer-brand-logo">
@@ -201,7 +201,7 @@
 
     <!-- 切换片源模态框 -->
     <div id="modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4 z-[10000]">
-        <div class="modal-shell w-full max-w-4xl max-h-[88vh] flex flex-col p-5 sm:p-7">
+        <div class="modal-shell w-full max-w-5xl max-h-[88vh] flex flex-col p-5 sm:p-7">
             <div class="flex justify-between items-start gap-4 mb-4 flex-none">
                 <div>
                     <h2 id="modalTitle" class="text-lg sm:text-xl font-bold text-[#f4f4f5] break-words"></h2>
@@ -230,6 +230,13 @@
         </div>
     </div>
 
+    <!-- 服务端环境变量注入点（请勿改动占位符格式） -->
+    <script>
+        window.__ENV__ = window.__ENV__ || {};
+        window.__ENV__.PASSWORD = "{{PASSWORD}}";
+        window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";
+    </script>
+
     <!-- 脚本引入 -->
     <script src="libs/sha256.min.js"></script>
     <script>
@@ -245,12 +252,7 @@
     <script src="js/search.js"></script>
     <script src="js/player.js"></script>
 
-    <!-- 服务端环境变量注入点（请勿改动占位符格式） -->
     <script>
-        window.__ENV__ = window.__ENV__ || {};
-        window.__ENV__.PASSWORD = "{{PASSWORD}}";
-        window.__ENV__.ADMINPASSWORD = "{{ADMINPASSWORD}}";
-
         document.addEventListener('DOMContentLoaded', function() {
             document.body.addEventListener('click', function(event) {
                 const homeButton = event.target.closest('#homeButton');

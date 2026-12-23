@@ -56,34 +56,46 @@ function sha256Hash(input) {
 
 async function renderPage(filePath, password) {
   let content = fs.readFileSync(filePath, 'utf8');
-  if (password !== '') {
-    const sha256 = await sha256Hash(password);
-    content = content.replace('{{PASSWORD}}', sha256);
-  }
-  
-  // 添加ADMINPASSWORD注入
-  if (config.adminpassword !== '') {
-      const adminSha256 = await sha256Hash(config.adminpassword);
-      content = content.replace('{{ADMINPASSWORD}}', adminSha256);
-  } 
+  const passwordHash = password !== '' ? await sha256Hash(password) : '';
+  const adminPasswordHash = config.adminpassword !== '' ? await sha256Hash(config.adminpassword) : '';
+
+  content = content
+    .replaceAll('{{PASSWORD}}', passwordHash)
+    .replaceAll('{{ADMINPASSWORD}}', adminPasswordHash);
   return content;
 }
-  
 
-app.get(['/', '/index.html', '/player.html'], async (req, res) => {
+function sendNoCacheHtml(res, content) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.send(content);
+}
+
+app.get(['/', '/index', '/index.html', '/player', '/player.html', '/watch', '/watch.html', '/privacy', '/privacy.html'], async (req, res) => {
   try {
     let filePath;
     switch (req.path) {
+      case '/player':
       case '/player.html':
         filePath = path.join(__dirname, 'player.html');
         break;
-      default: // '/' 和 '/index.html'
+      case '/watch':
+      case '/watch.html':
+        filePath = path.join(__dirname, 'watch.html');
+        break;
+      case '/privacy':
+      case '/privacy.html':
+        filePath = path.join(__dirname, 'privacy.html');
+        break;
+      default:
         filePath = path.join(__dirname, 'index.html');
         break;
     }
-    
+
     const content = await renderPage(filePath, config.password);
-    res.send(content);
+    sendNoCacheHtml(res, content);
   } catch (error) {
     console.error('页面渲染错误:', error);
     res.status(500).send('读取静态页面失败');
@@ -94,7 +106,7 @@ app.get('/s=:keyword', async (req, res) => {
   try {
     const filePath = path.join(__dirname, 'index.html');
     const content = await renderPage(filePath, config.password);
-    res.send(content);
+    sendNoCacheHtml(res, content);
   } catch (error) {
     console.error('搜索页面渲染错误:', error);
     res.status(500).send('读取静态页面失败');
@@ -188,7 +200,23 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
   }
 });
 
+// 拦截所有其余 .html 请求统一经过模板注入，防止静态中间件裸出未替换占位符的页面
+app.get('*.html', async (req, res, next) => {
+  const safeRelative = path.normalize(req.path).replace(/^(\.\.(\/|\\|$))+/, '');
+  const candidatePath = path.join(__dirname, safeRelative);
+  if (!candidatePath.startsWith(__dirname) || !fs.existsSync(candidatePath)) {
+    return next();
+  }
+  try {
+    const content = await renderPage(candidatePath, config.password);
+    sendNoCacheHtml(res, content);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.use(express.static(path.join(__dirname), {
+  index: false,
   maxAge: config.cacheMaxAge
 }));
 

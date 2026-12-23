@@ -1,82 +1,28 @@
-// 密码保护功能
+// 站点访问识别码与管理员权限验证模块
+
+function isValidSha256Hash(value) {
+    return typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value) && !/^0+$/.test(value);
+}
 
 /**
- * 检查是否设置了密码保护
- * 通过读取页面上嵌入的环境变量来检查
+ * 是否启用了全站登录识别码保护（PASSWORD）
  */
 function isPasswordProtected() {
-    // 检查页面上嵌入的环境变量
     const pwd = window.__ENV__ && window.__ENV__.PASSWORD;
-    const adminPwd = window.__ENV__ && window.__ENV__.ADMINPASSWORD;
-
-    // 检查普通密码或管理员密码是否有效
-    const isPwdValid = typeof pwd === 'string' && pwd.length === 64 && !/^0+$/.test(pwd);
-    const isAdminPwdValid = typeof adminPwd === 'string' && adminPwd.length === 64 && !/^0+$/.test(adminPwd);
-
-    // 任意一个密码有效即认为启用了密码保护
-    return isPwdValid || isAdminPwdValid;
+    return isValidSha256Hash(pwd);
 }
 
 /**
- * 验证用户输入的密码是否正确（异步，使用SHA-256哈希）
+ * 是否启用了管理员设置密码保护（ADMINPASSWORD）
  */
-// 统一验证函数
-async function verifyPassword(password, passwordType = 'PASSWORD') {
-    try {
-        const correctHash = window.__ENV__?.[passwordType];
-        if (!correctHash) return false;
-
-        const inputHash = await sha256(password);
-        const isValid = inputHash === correctHash;
-
-        if (isValid) {
-            const storageKey = passwordType === 'PASSWORD'
-                ? PASSWORD_CONFIG.localStorageKey
-                : PASSWORD_CONFIG.adminLocalStorageKey;
-
-            localStorage.setItem(storageKey, JSON.stringify({
-                verified: true,
-                timestamp: Date.now(),
-                passwordHash: correctHash
-            }));
-        }
-        return isValid;
-    } catch (error) {
-        console.error(`验证${passwordType}密码时出错:`, error);
-        return false;
-    }
+function isAdminPasswordProtected() {
+    const adminPwd = window.__ENV__ && window.__ENV__.ADMINPASSWORD;
+    return isValidSha256Hash(adminPwd);
 }
 
-// 统一验证状态检查
-function isVerified(passwordType = 'PASSWORD') {
-    try {
-        if (!isPasswordProtected()) return true;
-
-        const storageKey = passwordType === 'PASSWORD'
-            ? PASSWORD_CONFIG.localStorageKey
-            : PASSWORD_CONFIG.adminLocalStorageKey;
-
-        const stored = localStorage.getItem(storageKey);
-        if (!stored) return false;
-
-        const { timestamp, passwordHash } = JSON.parse(stored);
-        const currentHash = window.__ENV__?.[passwordType];
-
-        return timestamp && passwordHash === currentHash &&
-            Date.now() - timestamp < PASSWORD_CONFIG.verificationTTL;
-    } catch (error) {
-        console.error(`检查${passwordType}验证状态时出错:`, error);
-        return false;
-    }
-}
-
-// 更新全局导出
-window.isPasswordProtected = isPasswordProtected;
-window.isPasswordVerified = () => isVerified('PASSWORD');
-window.isAdminVerified = () => isVerified('ADMINPASSWORD');
-window.verifyPassword = verifyPassword;
-
-// SHA-256实现，可用Web Crypto API
+/**
+ * SHA-256 哈希计算（优先使用 Web Crypto API，兼容非安全上下文回退）
+ */
 async function sha256(message) {
     if (window.crypto && crypto.subtle && crypto.subtle.digest) {
         const msgBuffer = new TextEncoder().encode(message);
@@ -84,7 +30,6 @@ async function sha256(message) {
         const hashArray = Array.from(new Uint8Array(hashBuffer));
         return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
     }
-    // HTTP 下调用原始 js‑sha256
     if (typeof window._jsSha256 === 'function') {
         return window._jsSha256(message);
     }
@@ -92,21 +37,162 @@ async function sha256(message) {
 }
 
 /**
- * 显示密码验证弹窗
+ * 验证用户输入的识别码是否正确
+ */
+async function verifyPassword(password, passwordType = 'PASSWORD') {
+    try {
+        if (!password) return false;
+        const inputHash = (await sha256(password)).toLowerCase();
+
+        if (passwordType === 'ADMINPASSWORD') {
+            if (!isAdminPasswordProtected()) return true;
+            const adminHash = window.__ENV__.ADMINPASSWORD.toLowerCase();
+            if (inputHash === adminHash) {
+                localStorage.setItem(PASSWORD_CONFIG.adminLocalStorageKey, JSON.stringify({
+                    verified: true,
+                    timestamp: Date.now(),
+                    passwordHash: adminHash
+                }));
+                return true;
+            }
+            return false;
+        }
+
+        // 全站访问验证：匹配 PASSWORD，或当配置了 ADMINPASSWORD 时输入管理员密码亦可通行
+        const siteProtected = isPasswordProtected();
+        const adminProtected = isAdminPasswordProtected();
+        if (!siteProtected) return true;
+
+        const siteHash = window.__ENV__.PASSWORD.toLowerCase();
+        const adminHash = adminProtected ? window.__ENV__.ADMINPASSWORD.toLowerCase() : '';
+
+        const matchedSite = inputHash === siteHash;
+        const matchedAdmin = adminProtected && inputHash === adminHash;
+
+        if (matchedSite || matchedAdmin) {
+            localStorage.setItem(PASSWORD_CONFIG.localStorageKey, JSON.stringify({
+                verified: true,
+                timestamp: Date.now(),
+                passwordHash: siteHash
+            }));
+            if (matchedAdmin) {
+                localStorage.setItem(PASSWORD_CONFIG.adminLocalStorageKey, JSON.stringify({
+                    verified: true,
+                    timestamp: Date.now(),
+                    passwordHash: adminHash
+                }));
+            }
+            return true;
+        }
+        return false;
+    } catch (error) {
+        console.error(`验证 ${passwordType} 识别码时出错:`, error);
+        return false;
+    }
+}
+
+/**
+ * 检查本地验证凭证是否有效且与当前服务端哈希一致
+ */
+function isVerified(passwordType = 'PASSWORD') {
+    try {
+        if (passwordType === 'ADMINPASSWORD') {
+            if (!isAdminPasswordProtected()) return true;
+            const stored = localStorage.getItem(PASSWORD_CONFIG.adminLocalStorageKey);
+            if (!stored) return false;
+            const { verified, timestamp, passwordHash } = JSON.parse(stored);
+            const currentHash = window.__ENV__.ADMINPASSWORD.toLowerCase();
+            return Boolean(
+                verified &&
+                timestamp &&
+                typeof passwordHash === 'string' &&
+                passwordHash.toLowerCase() === currentHash &&
+                Date.now() - timestamp < PASSWORD_CONFIG.verificationTTL
+            );
+        }
+
+        if (!isPasswordProtected()) return true;
+
+        const stored = localStorage.getItem(PASSWORD_CONFIG.localStorageKey);
+        if (!stored) return false;
+
+        const { verified, timestamp, passwordHash } = JSON.parse(stored);
+        const currentHash = window.__ENV__.PASSWORD.toLowerCase();
+
+        return Boolean(
+            verified &&
+            timestamp &&
+            typeof passwordHash === 'string' &&
+            passwordHash.toLowerCase() === currentHash &&
+            Date.now() - timestamp < PASSWORD_CONFIG.verificationTTL
+        );
+    } catch (error) {
+        console.error(`检查 ${passwordType} 验证状态时出错:`, error);
+        return false;
+    }
+}
+
+window.isPasswordProtected = isPasswordProtected;
+window.isAdminPasswordProtected = isAdminPasswordProtected;
+window.isPasswordVerified = () => isVerified('PASSWORD');
+window.isAdminVerified = () => isVerified('ADMINPASSWORD');
+window.verifyPassword = verifyPassword;
+
+/**
+ * 重置密码框为标准全站登录识别码模式
+ */
+function resetModalToSiteAuthMode() {
+    const passwordModal = document.getElementById('passwordModal');
+    if (!passwordModal) return;
+
+    const isPlayerPage = window.location.pathname.includes('player');
+    const titleEl = document.getElementById('passwordModalTitle') || passwordModal.querySelector('h2');
+    const descEl = document.getElementById('passwordModalDesc') || passwordModal.querySelector('p');
+    const inputEl = document.getElementById('passwordInput');
+    const submitBtn = document.getElementById('passwordSubmitBtn');
+    const formEl = document.getElementById('passwordForm');
+
+    if (titleEl) titleEl.textContent = '访问身份验证';
+    if (descEl) {
+        descEl.textContent = isPlayerPage
+            ? '当前站点已启用访问保护，请输入登录识别码继续观看。'
+            : '当前站点已启用访问保护，请输入登录识别码继续浏览。';
+    }
+    if (inputEl) inputEl.placeholder = '请输入登录识别码';
+    if (submitBtn) submitBtn.textContent = isPlayerPage ? '验证并播放' : '验证并进入';
+    if (formEl) {
+        formEl.onsubmit = function (e) {
+            if (e) e.preventDefault();
+            handlePasswordSubmit();
+            return false;
+        };
+    }
+}
+
+/**
+ * 显示登录识别码验证弹窗
  */
 function showPasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
-    if (passwordModal) {
-        passwordModal.style.display = 'flex';
+    if (!passwordModal) return;
 
-        // 确保输入框获取焦点
-        setTimeout(() => {
-            const passwordInput = document.getElementById('passwordInput');
-            if (passwordInput) {
-                passwordInput.focus();
-            }
-        }, 100);
+    resetModalToSiteAuthMode();
+    hidePasswordError();
+
+    if (isPasswordProtected() && !isVerified('PASSWORD')) {
+        document.body.classList.add('auth-locked');
     }
+
+    passwordModal.classList.remove('hidden');
+    passwordModal.classList.add('flex');
+    passwordModal.style.display = 'flex';
+
+    setTimeout(() => {
+        const passwordInput = document.getElementById('passwordInput');
+        if (passwordInput) {
+            passwordInput.focus();
+        }
+    }, 80);
 }
 
 /**
@@ -115,13 +201,15 @@ function showPasswordModal() {
 function hidePasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
     if (passwordModal) {
+        passwordModal.classList.add('hidden');
+        passwordModal.classList.remove('flex');
         passwordModal.style.display = 'none';
+    }
+    if (isVerified('PASSWORD')) {
+        document.body.classList.remove('auth-locked');
     }
 }
 
-/**
- * 显示密码错误信息
- */
 function showPasswordError() {
     const errorElement = document.getElementById('passwordError');
     if (errorElement) {
@@ -129,9 +217,6 @@ function showPasswordError() {
     }
 }
 
-/**
- * 隐藏密码错误信息
- */
 function hidePasswordError() {
     const errorElement = document.getElementById('passwordError');
     if (errorElement) {
@@ -140,16 +225,15 @@ function hidePasswordError() {
 }
 
 /**
- * 处理密码提交事件（异步）
+ * 处理全站登录识别码提交
  */
 async function handlePasswordSubmit() {
     const passwordInput = document.getElementById('passwordInput');
     const password = passwordInput ? passwordInput.value.trim() : '';
-    if (await verifyPassword(password)) {
+    if (await verifyPassword(password, 'PASSWORD')) {
+        if (passwordInput) passwordInput.value = '';
         hidePasswordError();
         hidePasswordModal();
-
-        // 触发密码验证成功事件
         document.dispatchEvent(new CustomEvent('passwordVerified'));
     } else {
         showPasswordError();
@@ -161,62 +245,41 @@ async function handlePasswordSubmit() {
 }
 
 /**
- * 初始化密码验证系统（需适配异步事件）
+ * 显示管理员权限验证弹窗（用于片源设置面板）
  */
-// 修改initPasswordProtection函数
-function initPasswordProtection() {
-    if (!isPasswordProtected()) {
-        return;
-    }
-    
-    // 检查是否有普通密码
-    const hasNormalPassword = window.__ENV__?.PASSWORD && 
-                           window.__ENV__.PASSWORD.length === 64 && 
-                           !/^0+$/.test(window.__ENV__.PASSWORD);
-    
-    // 只有当设置了普通密码且未验证时才显示密码框
-    if (hasNormalPassword && !isPasswordVerified()) {
-        showPasswordModal();
-    }
-    
-    // 设置按钮事件监听
-    const settingsBtn = document.querySelector('[onclick="toggleSettings(event)"]');
-    if (settingsBtn) {
-        settingsBtn.addEventListener('click', function(e) {
-            // 只有当设置了普通密码且未验证时才拦截点击
-            if (hasNormalPassword && !isPasswordVerified()) {
-                e.preventDefault();
-                e.stopPropagation();
-                showPasswordModal();
-                return;
-            }
-            
-        });
-    }
-}
-
-// 设置按钮密码框验证
 function showAdminPasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
     if (!passwordModal) return;
 
-    // 清空密码输入框
+    hidePasswordError();
     const passwordInput = document.getElementById('passwordInput');
-    if (passwordInput) passwordInput.value = '';
+    if (passwordInput) {
+        passwordInput.value = '';
+        passwordInput.placeholder = '请输入管理员识别码';
+    }
 
-    // 修改标题为管理员验证
-    const title = passwordModal.querySelector('h2');
-    if (title) title.textContent = '管理员验证';
+    const titleEl = document.getElementById('passwordModalTitle') || passwordModal.querySelector('h2');
+    const descEl = document.getElementById('passwordModalDesc') || passwordModal.querySelector('p');
+    const submitBtn = document.getElementById('passwordSubmitBtn');
+
+    if (titleEl) titleEl.textContent = '管理员权限验证';
+    if (descEl) descEl.textContent = '请输入管理员识别码以解锁片源与偏好设置。';
+    if (submitBtn) submitBtn.textContent = '验证并打开设置';
+
+    passwordModal.classList.remove('hidden');
+    passwordModal.classList.add('flex');
     passwordModal.style.display = 'flex';
 
-    // 设置表单提交处理
     const form = document.getElementById('passwordForm');
     if (form) {
         form.onsubmit = async function (e) {
             e.preventDefault();
-            const password = document.getElementById('passwordInput').value.trim();
-            if (await verifyPassword(password, 'ADMINPASSWORD')) {
-                passwordModal.style.display = 'none';
+            const inputVal = document.getElementById('passwordInput')?.value.trim() || '';
+            if (await verifyPassword(inputVal, 'ADMINPASSWORD')) {
+                if (passwordInput) passwordInput.value = '';
+                hidePasswordError();
+                hidePasswordModal();
+                resetModalToSiteAuthMode();
                 const settingsPanel = document.getElementById('settingsPanel');
                 if (settingsPanel) {
                     settingsPanel.classList.add('show');
@@ -227,14 +290,59 @@ function showAdminPasswordModal() {
                 }
             } else {
                 showPasswordError();
+                if (passwordInput) {
+                    passwordInput.value = '';
+                    passwordInput.focus();
+                }
             }
         };
     }
+
+    setTimeout(() => {
+        if (passwordInput) passwordInput.focus();
+    }, 80);
 }
 
-// 在页面加载完成后初始化密码保护
+/**
+ * 初始化密码保护拦截
+ */
+function initPasswordProtection() {
+    if (isPasswordProtected() && !isVerified('PASSWORD')) {
+        document.body.classList.add('auth-locked');
+        showPasswordModal();
+    }
+
+    // 当处于管理员验证弹窗（且已通过全站识别码）时支持点击遮罩或按 ESC 关闭管理员弹窗
+    const passwordModal = document.getElementById('passwordModal');
+    if (passwordModal && !passwordModal.dataset.boundClose) {
+        passwordModal.dataset.boundClose = 'true';
+        passwordModal.addEventListener('click', function (e) {
+            if (e.target === passwordModal && isVerified('PASSWORD')) {
+                hidePasswordModal();
+                resetModalToSiteAuthMode();
+            }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !passwordModal.classList.contains('hidden') && isVerified('PASSWORD')) {
+                hidePasswordModal();
+                resetModalToSiteAuthMode();
+            }
+        });
+    }
+
+    const settingsBtn = document.querySelector('[onclick="toggleSettings(event)"]');
+    if (settingsBtn && !settingsBtn.dataset.boundAuth) {
+        settingsBtn.dataset.boundAuth = 'true';
+        settingsBtn.addEventListener('click', function (e) {
+            if (isPasswordProtected() && !isVerified('PASSWORD')) {
+                e.preventDefault();
+                e.stopPropagation();
+                showPasswordModal();
+            }
+        }, true);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     initPasswordProtection();
 });
-
-

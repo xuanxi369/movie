@@ -53,6 +53,10 @@ function goBack(event) {
 
 // 页面加载时保存当前URL到localStorage，作为返回目标
 window.addEventListener('load', function () {
+    if (typeof isPasswordVerified === 'function' && !isPasswordVerified()) {
+        return;
+    }
+
     // 保存前一页面URL
     if (document.referrer && document.referrer !== window.location.href) {
         localStorage.setItem('lastPageUrl', document.referrer);
@@ -87,7 +91,8 @@ let shortcutHintTimeout = null; // 用于控制快捷键提示显示时间
 let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
-const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function')
+let playerPageInitialized = false; // 防止重复初始化播放器
+const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function');
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
 
 // 页面加载
@@ -106,51 +111,94 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    // 先检查用户是否已通过密码验证
+    // 严格校验登录识别码：未验证前锁死播放画布与剧集请求，杜绝分享链接免密观看
     if (!isPasswordVerified()) {
-        // 隐藏加载提示
-        document.getElementById('player-loading').style.display = 'none';
+        document.body.classList.add('auth-locked');
+        document.title = '访问身份验证 - IIEAO 开源观影';
+        const videoTitleEl = document.getElementById('videoTitle');
+        if (videoTitleEl) videoTitleEl.textContent = '访问受限 · 请输入登录识别码';
+        const loadingEl = document.getElementById('player-loading');
+        if (loadingEl) loadingEl.style.display = 'none';
+        const stageLoadingTitle = document.getElementById('loading-title');
+        if (stageLoadingTitle) stageLoadingTitle.textContent = '等待访问身份验证...';
+        if (typeof showPasswordModal === 'function') {
+            showPasswordModal();
+        }
         return;
     }
 
     initializePageContent();
 });
 
-// 监听密码验证成功事件
+// 监听密码验证成功事件，验证通过后才拉取剧集并启动播放器
 document.addEventListener('passwordVerified', () => {
-    document.getElementById('player-loading').style.display = 'flex';
+    document.body.classList.remove('auth-locked');
+    const loadingEl = document.getElementById('player-loading');
+    if (loadingEl) loadingEl.style.display = 'flex';
 
     initializePageContent();
 });
 
+// 按影片 ID 与片源异步拉取剧集详情（支持他人打开分享链接时无本地缓存自动解析）
+async function fetchEpisodesBySourceAndId(videoId, sourceCode) {
+    if (!videoId || !sourceCode) return null;
+
+    let apiParams = '';
+    if (sourceCode.startsWith('custom_')) {
+        const customIndex = sourceCode.replace('custom_', '');
+        const customApi = typeof getCustomApiInfo === 'function' ? getCustomApiInfo(customIndex) : null;
+        if (!customApi) return null;
+        if (customApi.detail) {
+            apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&customDetail=' + encodeURIComponent(customApi.detail) + '&source=custom';
+        } else {
+            apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&source=custom';
+        }
+    } else if (API_SITES[sourceCode]) {
+        apiParams = '&source=' + encodeURIComponent(sourceCode);
+    } else {
+        return null;
+    }
+
+    const response = await fetch(`/api/detail?id=${encodeURIComponent(videoId)}${apiParams}&_t=${Date.now()}`);
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (!data || !Array.isArray(data.episodes) || data.episodes.length === 0) {
+        return null;
+    }
+    return data;
+}
+
 // 初始化页面内容
-function initializePageContent() {
+async function initializePageContent() {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
+    if (playerPageInitialized) return;
+    playerPageInitialized = true;
+    document.body.classList.remove('auth-locked');
 
     // 解析URL参数
     const urlParams = new URLSearchParams(window.location.search);
     let videoUrl = urlParams.get('url');
     const title = urlParams.get('title');
-    const sourceCode = urlParams.get('source');
-    let index = parseInt(urlParams.get('index') || '0');
-    const episodesList = urlParams.get('episodes'); // 从URL获取集数信息
-    const savedPosition = parseInt(urlParams.get('position') || '0'); // 获取保存的播放位置
-    // 解决历史记录问题：检查URL是否是player.html开头的链接
-    // 如果是，说明这是历史记录重定向，需要解析真实的视频URL
+    const sourceCode = urlParams.get('source') || '';
+    const videoId = urlParams.get('id') || '';
+    let index = parseInt(urlParams.get('index') || '0', 10);
+    if (isNaN(index) || index < 0) index = 0;
+    const episodesList = urlParams.get('episodes');
+
+    // 解决历史记录嵌套链接解析
     if (videoUrl && videoUrl.includes('player.html')) {
         try {
-            // 尝试从嵌套URL中提取真实的视频链接
             const nestedUrlParams = new URLSearchParams(videoUrl.split('?')[1]);
-            // 从嵌套参数中获取真实视频URL
             const nestedVideoUrl = nestedUrlParams.get('url');
-            // 检查嵌套URL是否包含播放位置信息
             const nestedPosition = nestedUrlParams.get('position');
             const nestedIndex = nestedUrlParams.get('index');
             const nestedTitle = nestedUrlParams.get('title');
 
             if (nestedVideoUrl) {
                 videoUrl = nestedVideoUrl;
-
-                // 更新当前URL参数
                 const url = new URL(window.location.href);
                 if (!urlParams.has('position') && nestedPosition) {
                     url.searchParams.set('position', nestedPosition);
@@ -161,96 +209,117 @@ function initializePageContent() {
                 if (!urlParams.has('title') && nestedTitle) {
                     url.searchParams.set('title', nestedTitle);
                 }
-                // 替换当前URL
                 window.history.replaceState({}, '', url);
             } else {
-                showError('历史记录链接无效，请返回首页重新访问');
+                videoUrl = '';
             }
-        } catch (e) {
-        }
+        } catch (e) {}
     }
 
-    // 保存当前视频URL
-    currentVideoUrl = videoUrl || '';
+    // 对内置片源的分享地址自动剥离裸露的 m3u8 url 参数，避免链接直接暴露流媒体直链
+    if (videoId && sourceCode && API_SITES[sourceCode] && urlParams.has('url')) {
+        try {
+            const sanitizedUrl = new URL(window.location.href);
+            sanitizedUrl.searchParams.delete('url');
+            window.history.replaceState({}, '', sanitizedUrl);
+        } catch (e) {}
+    }
 
-    // 从localStorage获取数据
-    currentVideoTitle = title || localStorage.getItem('currentVideoTitle') || '未知视频';
+    currentVideoTitle = title || localStorage.getItem('currentVideoTitle') || '正在加载影片';
     currentEpisodeIndex = index;
 
-    // 设置自动连播开关状态
-    autoplayEnabled = localStorage.getItem('autoplayEnabled') !== 'false'; // 默认为true
-    document.getElementById('autoplayToggle').checked = autoplayEnabled;
+    // 设置自动连播与广告过滤开关状态
+    autoplayEnabled = localStorage.getItem('autoplayEnabled') !== 'false';
+    const autoplayEl = document.getElementById('autoplayToggle');
+    if (autoplayEl) {
+        autoplayEl.checked = autoplayEnabled;
+        autoplayEl.addEventListener('change', function (e) {
+            autoplayEnabled = e.target.checked;
+            localStorage.setItem('autoplayEnabled', autoplayEnabled);
+        });
+    }
+    adFilteringEnabled = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false';
 
-    // 获取广告过滤设置
-    adFilteringEnabled = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
-
-    // 监听自动连播开关变化
-    document.getElementById('autoplayToggle').addEventListener('change', function (e) {
-        autoplayEnabled = e.target.checked;
-        localStorage.setItem('autoplayEnabled', autoplayEnabled);
-    });
-
-    // 优先使用URL传递的集数信息，否则从localStorage获取
+    // 仅当本地缓存剧集与当前 URL 的 (id, source) 匹配时才复用缓存，防止跨影片串集
     try {
         if (episodesList) {
-            // 如果URL中有集数数据，优先使用它
             currentEpisodes = JSON.parse(decodeURIComponent(episodesList));
-
         } else {
-            // 否则从localStorage获取
-            currentEpisodes = JSON.parse(localStorage.getItem('currentEpisodes') || '[]');
-
+            const storedId = localStorage.getItem('currentPlayingId') || '';
+            const storedSource = localStorage.getItem('currentPlayingSource') || '';
+            const isSameMedia = (!videoId || storedId === String(videoId)) &&
+                                (!sourceCode || storedSource === String(sourceCode));
+            currentEpisodes = isSameMedia
+                ? JSON.parse(localStorage.getItem('currentEpisodes') || '[]')
+                : [];
         }
-
-        // 检查集数索引是否有效，如果无效则调整为0
-        if (index < 0 || (currentEpisodes.length > 0 && index >= currentEpisodes.length)) {
-            // 如果索引太大，则使用最大有效索引
-            if (index >= currentEpisodes.length && currentEpisodes.length > 0) {
-                index = currentEpisodes.length - 1;
-            } else {
-                index = 0;
-            }
-
-            // 更新URL以反映修正后的索引
-            const newUrl = new URL(window.location.href);
-            newUrl.searchParams.set('index', index);
-            window.history.replaceState({}, '', newUrl);
-        }
-
-        // 更新当前索引为验证过的值
-        currentEpisodeIndex = index;
-
         episodesReversed = localStorage.getItem('episodesReversed') === 'true';
     } catch (e) {
         currentEpisodes = [];
-        currentEpisodeIndex = 0;
         episodesReversed = false;
+    }
+
+    // 若通过分享链接打开（本地无剧集缓存或无直链），验证通过后自动根据 id + source 拉取详情与剧集
+    if ((currentEpisodes.length === 0 || !videoUrl) && videoId && sourceCode) {
+        const stageLoadingTitle = document.getElementById('loading-title');
+        if (stageLoadingTitle) stageLoadingTitle.textContent = '正在同步剧集列表与播放线路...';
+        try {
+            const detailData = await fetchEpisodesBySourceAndId(videoId, sourceCode);
+            if (detailData && Array.isArray(detailData.episodes) && detailData.episodes.length > 0) {
+                currentEpisodes = detailData.episodes;
+                if (!title && detailData.videoInfo && detailData.videoInfo.title) {
+                    currentVideoTitle = detailData.videoInfo.title;
+                }
+                try {
+                    localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes));
+                    localStorage.setItem('currentVideoTitle', currentVideoTitle);
+                    localStorage.setItem('currentPlayingId', String(videoId));
+                    localStorage.setItem('currentPlayingSource', String(sourceCode));
+                    if (detailData.videoInfo && detailData.videoInfo.cover) {
+                        localStorage.setItem('currentVideoCover', detailData.videoInfo.cover);
+                    }
+                } catch (e) {}
+            }
+        } catch (err) {
+            console.error('自动同步剧集详情失败:', err);
+        }
+    }
+
+    // 修正集数索引边界
+    if (currentEpisodes.length > 0 && index >= currentEpisodes.length) {
+        index = currentEpisodes.length - 1;
+        const newUrl = new URL(window.location.href);
+        newUrl.searchParams.set('index', index);
+        window.history.replaceState({}, '', newUrl);
+    }
+    currentEpisodeIndex = index;
+
+    if (!videoUrl && currentEpisodes.length > 0) {
+        videoUrl = currentEpisodes[currentEpisodeIndex] || currentEpisodes[0] || '';
+    }
+    currentVideoUrl = videoUrl || '';
+
+    if (currentVideoTitle === '正在加载影片') {
+        currentVideoTitle = '未知视频';
     }
 
     // 设置页面标题
     document.title = currentVideoTitle + ' - IIEAO 开源观影';
-    document.getElementById('videoTitle').textContent = currentVideoTitle;
+    const videoTitleEl = document.getElementById('videoTitle');
+    if (videoTitleEl) videoTitleEl.textContent = currentVideoTitle;
 
     // 初始化播放器
-    if (videoUrl) {
-        initPlayer(videoUrl);
+    if (currentVideoUrl) {
+        initPlayer(currentVideoUrl);
     } else {
-        showError('无效的视频链接');
+        showError('无法解析该视频播放地址，请尝试切换片源或返回首页重新选择');
     }
 
-    // 渲染源信息
+    // 渲染源信息与选集控制台
     renderResourceInfoBar();
-
-    // 更新集数信息
     updateEpisodeInfo();
-
-    // 渲染集数列表
     renderEpisodes();
-
-    // 更新按钮状态
     updateButtonStates();
-
-    // 更新排序按钮状态
     updateOrderButton();
 
     // 添加键盘快捷键事件监听
@@ -259,23 +328,21 @@ function initializePageContent() {
     // 添加页面离开事件监听，保存播放位置
     window.addEventListener('beforeunload', saveCurrentProgress);
 
-    // 新增：页面隐藏（切后台/切标签）时也保存
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
             saveCurrentProgress();
         }
     });
 
-    // 视频暂停时也保存
+    // 视频暂停与进度变化时节流保存
     const waitForVideo = setInterval(() => {
         if (art && art.video) {
             art.video.addEventListener('pause', saveCurrentProgress);
 
-            // 新增：播放进度变化时节流保存
             let lastSave = 0;
             art.video.addEventListener('timeupdate', function() {
                 const now = Date.now();
-                if (now - lastSave > 5000) { // 每5秒最多保存一次
+                if (now - lastSave > 5000) {
                     saveCurrentProgress();
                     lastSave = now;
                 }
@@ -288,6 +355,7 @@ function initializePageContent() {
 
 // 处理键盘快捷键
 function handleKeyboardShortcuts(e) {
+    if (!isPasswordVerified()) return;
     // 忽略输入框中的按键事件
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
@@ -903,6 +971,11 @@ function renderEpisodes() {
 
 // 播放指定集数
 function playEpisode(index) {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
+
     // 确保index在有效范围内
     if (index < 0 || index >= currentEpisodes.length) {
         return;
@@ -938,14 +1011,20 @@ function playEpisode(index) {
 
     clearVideoProgress();
 
-    // 更新URL参数（不刷新页面）
+    // 更新URL参数（内置片源不将裸 m3u8 写入地址栏，避免分享泄露）
     const currentUrl = new URL(window.location.href);
     currentUrl.searchParams.set('index', index);
-    currentUrl.searchParams.set('url', url);
+    const activeId = currentUrl.searchParams.get('id');
+    const activeSource = currentUrl.searchParams.get('source');
+    if (activeId && activeSource && API_SITES[activeSource]) {
+        currentUrl.searchParams.delete('url');
+    } else {
+        currentUrl.searchParams.set('url', url);
+    }
     currentUrl.searchParams.delete('position');
     window.history.replaceState({}, '', currentUrl.toString());
 
-    if (isWebkit) {
+    if (isWebkit || !art) {
         initPlayer(url);
     } else {
         art.switch = url;
@@ -962,6 +1041,10 @@ function playEpisode(index) {
 
 // 播放上一集
 function playPreviousEpisode() {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
     if (currentEpisodeIndex > 0) {
         playEpisode(currentEpisodeIndex - 1);
     }
@@ -969,6 +1052,10 @@ function playPreviousEpisode() {
 
 // 播放下一集
 function playNextEpisode() {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
     if (currentEpisodeIndex < currentEpisodes.length - 1) {
         playEpisode(currentEpisodeIndex + 1);
     }
@@ -976,15 +1063,20 @@ function playNextEpisode() {
 
 // 复制播放链接
 function copyLinks() {
-    // 尝试从URL中获取参数
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
     const urlParams = new URLSearchParams(window.location.search);
-    const linkUrl = urlParams.get('url') || '';
+    const linkUrl = currentVideoUrl || urlParams.get('url') || '';
     if (linkUrl !== '') {
         navigator.clipboard.writeText(linkUrl).then(() => {
-            showToast('播放链接已复制', 'success');
-        }).catch(err => {
+            showToast('当前集播放直链已复制', 'success');
+        }).catch(() => {
             showToast('复制失败，请检查浏览器权限', 'error');
         });
+    } else {
+        showToast('当前暂无可复制的视频直链', 'warning');
     }
 }
 
@@ -1401,6 +1493,10 @@ function renderResourceInfoBar() {
 }
 
 async function showSwitchResourceModal() {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
     const urlParams = new URLSearchParams(window.location.search);
     const currentSourceCode = urlParams.get('source');
     const currentVideoId = urlParams.get('id');
@@ -1577,7 +1673,11 @@ async function switchToResource(sourceKey, vodId) {
 
         const targetUrl = data.episodes[targetIndex];
         const nextTitle = (data.videoInfo && data.videoInfo.title) || data.vod_name || currentVideoTitle || '未知视频';
-        const watchUrl = `player.html?id=${vodId}&source=${sourceKey}&url=${encodeURIComponent(targetUrl)}&index=${targetIndex}&title=${encodeURIComponent(nextTitle)}`;
+        const isBuiltInWithId = Boolean(vodId && sourceKey && API_SITES[sourceKey]);
+        let watchUrl = `player.html?id=${encodeURIComponent(vodId)}&source=${encodeURIComponent(sourceKey)}&index=${targetIndex}&title=${encodeURIComponent(nextTitle)}`;
+        if (!isBuiltInWithId && targetUrl) {
+            watchUrl += `&url=${encodeURIComponent(targetUrl)}`;
+        }
 
         try {
             localStorage.setItem('currentVideoTitle', nextTitle);
@@ -1587,6 +1687,8 @@ async function switchToResource(sourceKey, vodId) {
             localStorage.setItem('currentEpisodes', JSON.stringify(data.episodes));
             localStorage.setItem('currentEpisodeIndex', targetIndex);
             localStorage.setItem('currentSourceCode', sourceKey);
+            localStorage.setItem('currentPlayingId', String(vodId));
+            localStorage.setItem('currentPlayingSource', String(sourceKey));
             localStorage.setItem('lastPlayTime', Date.now());
         } catch (e) {
             console.error('保存播放状态失败:', e);

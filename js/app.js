@@ -1653,7 +1653,11 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     }
 
     const currentPath = window.location.href;
-    let watchUrl = `watch.html?id=${vodId || ''}&source=${sourceCode || ''}&url=${encodeURIComponent(url)}&index=${episodeIndex}&title=${encodeURIComponent(vod_name || '')}`;
+    const isBuiltInWithId = Boolean(vodId && sourceCode && API_SITES[sourceCode]);
+    let watchUrl = `watch.html?id=${encodeURIComponent(vodId || '')}&source=${encodeURIComponent(sourceCode || '')}&index=${episodeIndex}&title=${encodeURIComponent(vod_name || '')}`;
+    if (!isBuiltInWithId && url) {
+        watchUrl += `&url=${encodeURIComponent(url)}`;
+    }
     if (currentPath.includes('index.html') || currentPath.endsWith('/')) {
         watchUrl += `&back=${encodeURIComponent(currentPath)}`;
     }
@@ -1663,6 +1667,8 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
         localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes));
         localStorage.setItem('currentEpisodeIndex', episodeIndex);
         localStorage.setItem('currentSourceCode', sourceCode || '');
+        localStorage.setItem('currentPlayingId', String(vodId || ''));
+        localStorage.setItem('currentPlayingSource', String(sourceCode || ''));
         localStorage.setItem('lastPlayTime', Date.now());
         localStorage.setItem('lastSearchPage', currentPath);
         localStorage.setItem('lastPageUrl', currentPath);
