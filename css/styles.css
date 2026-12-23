@@ -751,23 +751,6 @@ body {
     object-fit: cover;
 }
 
-.history-info {
-    padding: 10px;
-}
-
-.history-time {
-    color: #888;
-    font-size: 0.8rem;
-    margin-top: 4px;
-}
-
-.history-title {
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 /* 添加播放进度条样式 */
 .history-progress {
     margin: 5px 0;
@@ -815,10 +798,9 @@ body {
 }
 
 /* 锁定控制时屏蔽交互 */
-.player-container.controls-locked .dplayer-controller,
-.player-container.controls-locked .dplayer-mask,
-.player-container.controls-locked .dplayer-bar-wrap,
-.player-container.controls-locked .dplayer-statusbar,
+.player-container.controls-locked .art-bottom,
+.player-container.controls-locked .art-mask,
+.player-container.controls-locked .art-controls,
 .player-container.controls-locked .shortcut-hint {
     opacity: 0 !important;
     pointer-events: none !important;

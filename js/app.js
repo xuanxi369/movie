@@ -35,9 +35,6 @@ document.addEventListener('DOMContentLoaded', function () {
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
 
-        // 默认启用豆瓣功能
-        localStorage.setItem('doubanEnabled', 'true');
-
         // 标记已初始化默认值
         localStorage.setItem('hasInitializedDefaults', 'true');
     }
@@ -494,12 +491,20 @@ function toggleSettings(e) {
     } else {
         // 只有设置了管理员密码且未验证时才拦截
         if (hasAdminPassword && !isAdminVerified()) {
-            e.preventDefault();
-            e.stopPropagation();
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
             showAdminPasswordModal();
             return;
         }
         settingsPanel.classList.add('show');
+
+        // 打开设置面板时关闭历史记录面板
+        const historyPanel = document.getElementById('historyPanel');
+        if (historyPanel && historyPanel.classList.contains('show')) {
+            historyPanel.classList.remove('show');
+        }
     }
 
     if (e) {
@@ -587,11 +592,6 @@ function resetSearchArea() {
         footer.style.position = '';
     }
 
-    // 如果有豆瓣功能，检查是否需要显示豆瓣推荐区域
-    if (typeof updateDoubanVisibility === 'function') {
-        updateDoubanVisibility();
-    }
-
     // 重置URL为主页
     try {
         window.history.pushState(
@@ -604,6 +604,11 @@ function resetSearchArea() {
     } catch (e) {
         console.error('更新浏览器历史失败:', e);
     }
+}
+
+// 重置到首页
+function resetToHome() {
+    resetSearchArea();
 }
 
 // 获取自定义API信息
@@ -668,12 +673,6 @@ async function search() {
         document.getElementById('searchArea').classList.remove('flex-1');
         document.getElementById('searchArea').classList.add('mb-8');
         document.getElementById('resultsArea').classList.remove('hidden');
-
-        // 隐藏豆瓣推荐区域（如果存在）
-        const doubanArea = document.getElementById('doubanArea');
-        if (doubanArea) {
-            doubanArea.classList.add('hidden');
-        }
 
         const resultsDiv = document.getElementById('results');
 
@@ -772,16 +771,6 @@ async function search() {
                             
                             <div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">
                                 ${sourceInfo ? `<div>${sourceInfo}</div>` : '<div></div>'}
-                                <!-- 接口名称过长会被挤变形
-                                <div>
-                                    <span class="text-gray-500 flex items-center hover:text-blue-400 transition-colors">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                                        </svg>
-                                        播放
-                                    </span>
-                                </div>
-                                -->
                             </div>
                         </div>
                     </div>
@@ -1023,9 +1012,9 @@ function showVideoPlayer(url) {
     if (detailModal) {
         detailModal.classList.add('hidden');
     }
-    // 临时隐藏搜索结果和豆瓣区域，防止高度超出播放器而出现滚动条
-    document.getElementById('resultsArea').classList.add('hidden');
-    document.getElementById('doubanArea').classList.add('hidden');
+    // 临时隐藏搜索结果，防止高度超出播放器而出现滚动条
+    const resultsArea = document.getElementById('resultsArea');
+    if (resultsArea) resultsArea.classList.add('hidden');
     // 在框架中打开播放页面
     videoPlayerFrame = document.createElement('iframe');
     videoPlayerFrame.id = 'VideoPlayerFrame';
@@ -1042,45 +1031,18 @@ function closeVideoPlayer(home = false) {
     if (videoPlayerFrame) {
         videoPlayerFrame.remove();
         // 恢复搜索结果显示
-        document.getElementById('resultsArea').classList.remove('hidden');
+        const resultsArea = document.getElementById('resultsArea');
+        if (resultsArea) resultsArea.classList.remove('hidden');
         // 关闭播放器时也隐藏详情弹窗
         const detailModal = document.getElementById('modal');
         if (detailModal) {
             detailModal.classList.add('hidden');
-        }
-        // 如果启用豆瓣区域则显示豆瓣区域
-        if (localStorage.getItem('doubanEnabled') === 'true') {
-            document.getElementById('doubanArea').classList.remove('hidden');
         }
     }
     if (home) {
         // 刷新主页
         window.location.href = '/'
     }
-}
-
-// 播放上一集
-function playPreviousEpisode(sourceCode) {
-    if (currentEpisodeIndex > 0) {
-        const prevIndex = currentEpisodeIndex - 1;
-        const prevUrl = currentEpisodes[prevIndex];
-        playVideo(prevUrl, currentVideoTitle, sourceCode, prevIndex);
-    }
-}
-
-// 播放下一集
-function playNextEpisode(sourceCode) {
-    if (currentEpisodeIndex < currentEpisodes.length - 1) {
-        const nextIndex = currentEpisodeIndex + 1;
-        const nextUrl = currentEpisodes[nextIndex];
-        playVideo(nextUrl, currentVideoTitle, sourceCode, nextIndex);
-    }
-}
-
-// 处理播放器加载错误
-function handlePlayerError() {
-    hideLoading();
-    showToast('视频播放加载失败，请尝试其他视频源', 'error');
 }
 
 // 辅助函数用于渲染剧集按钮（使用当前的排序状态）
@@ -1294,7 +1256,6 @@ async function exportConfig() {
         'customAPIs',
         'yellowFilterEnabled',
         'adFilteringEnabled',
-        'doubanEnabled',
         'hasInitializedDefaults'
     ];
 
@@ -1344,5 +1305,3 @@ function saveStringAsFile(content, fileName) {
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
 }
-
-// 移除Node.js的require语句，因为这是在浏览器环境中运行的
