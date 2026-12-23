@@ -1,6 +1,6 @@
 /*
  * IIEAO 影院级全局视觉系统
- * 设计基调：深邃黑曜石底色、克制的香槟金点缀、清晰的排版层级、无廉价霓虹渐变
+ * 设计基调：深邃黑曜石底色、克制的影院绯红点缀、清晰的排版层级、无廉价霓虹渐变
  */
 
 :root {
@@ -19,10 +19,11 @@
     --text-muted: #71717a;
     --text-inverted: #09090b;
 
-    --accent: #d4a853;
-    --accent-hover: #e2ba6b;
-    --accent-soft: rgba(212, 168, 83, 0.14);
-    --accent-border: rgba(212, 168, 83, 0.36);
+    --accent: #e11d48;
+    --accent-hover: #f43f5e;
+    --accent-text: #fb7185;
+    --accent-soft: rgba(225, 29, 72, 0.14);
+    --accent-border: rgba(225, 29, 72, 0.38);
 
     --danger: #ef4444;
     --danger-soft: rgba(239, 68, 68, 0.12);
@@ -68,7 +69,7 @@ body {
 
 .page-bg {
     background-color: var(--bg-base);
-    background-image: radial-gradient(ellipse 80% 42% at 50% -8%, rgba(212, 168, 83, 0.065), transparent 68%);
+    background-image: radial-gradient(ellipse 80% 42% at 50% -8%, rgba(225, 29, 72, 0.055), transparent 68%);
     background-repeat: no-repeat;
     min-height: 100vh;
 }
@@ -208,7 +209,7 @@ body.auth-locked > aside {
     justify-content: center;
     gap: 0.45rem;
     background-color: var(--accent);
-    color: #09090b;
+    color: #ffffff;
     font-weight: 600;
     font-size: 0.875rem;
     padding: 0.55rem 1.1rem;
@@ -447,7 +448,7 @@ body.auth-locked > aside {
 .poster-year-tag {
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
-    color: var(--accent);
+    color: #d4d4d8;
     font-weight: 600;
     font-size: 0.74rem;
 }
@@ -648,7 +649,7 @@ body.auth-locked > aside {
 }
 
 .history-episode {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 500;
 }
 
@@ -739,7 +740,7 @@ body.auth-locked > aside {
 #yellowFilterToggle:checked ~ .toggle-dot,
 #adFilterToggle:checked ~ .toggle-dot {
     transform: translateX(1.25rem);
-    background-color: #09090b;
+    background-color: #ffffff;
 }
 
 .toggle-dot {
@@ -777,7 +778,7 @@ body.auth-locked > aside {
     top: 1px;
     width: 5px;
     height: 9px;
-    border: solid #09090b;
+    border: solid #ffffff;
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
 }
@@ -975,8 +976,8 @@ body.auth-locked > aside {
 .player-container.controls-locked #lockToggle {
     opacity: 1 !important;
     pointer-events: auto !important;
-    border-color: var(--accent) !important;
-    color: var(--accent) !important;
+    border-color: rgba(225, 29, 72, 0.5) !important;
+    color: #fda4af !important;
 }
 
 .custom-title-scroll {
@@ -1034,9 +1035,9 @@ body.auth-locked > aside {
 }
 
 .speed-badge.is-good {
-    color: #f3d48b;
-    background: rgba(69, 49, 16, 0.72);
-    border-color: rgba(212, 168, 83, 0.42);
+    color: #38bdf8;
+    background: rgba(12, 74, 110, 0.68);
+    border-color: rgba(56, 189, 248, 0.38);
 }
 
 .speed-badge.is-slow {

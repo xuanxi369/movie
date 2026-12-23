@@ -152,7 +152,7 @@ function renderContinueWatchingShelf() {
                     <div class="min-w-0 flex-1">
                         <div class="text-sm font-semibold text-[#f4f4f5] truncate group-hover:text-white">${safeTitle}</div>
                         <div class="text-xs text-[#a1a1aa] mt-0.5 flex items-center gap-1.5">
-                            <span class="text-[#d4a853] font-medium">${epLabel}</span>
+                            <span class="text-[#fb7185] font-medium">${epLabel}</span>
                             <span class="text-[#52525b]">&middot;</span>
                             <span class="truncate">${sourceLabel}</span>
                         </div>
@@ -521,7 +521,7 @@ function renderHeroSpotlight() {
         const pills = [];
         if (featured.type_name) pills.push(`<span class="hero-pill">${escapeHtml(featured.type_name)}</span>`);
         if (featured.vod_year) pills.push(`<span class="hero-pill">${escapeHtml(featured.vod_year)}</span>`);
-        if (featured.vod_remarks) pills.push(`<span class="hero-pill !text-[#d4a853] !border-[#d4a853]/30">${escapeHtml(featured.vod_remarks)}</span>`);
+        if (featured.vod_remarks) pills.push(`<span class="hero-pill !bg-[#e11d48]/15 !text-[#fda4af] !border-[#e11d48]/35">${escapeHtml(featured.vod_remarks)}</span>`);
         if (featured.source_name) pills.push(`<span class="text-xs text-[#a1a1aa]">片源：${escapeHtml(featured.source_name)}</span>`);
         metaEl.innerHTML = pills.join('');
     }
@@ -1592,7 +1592,7 @@ async function showDetails(id, vod_name, sourceCode) {
         modalTitle.innerHTML = `
             <div class="flex flex-wrap items-center gap-2.5">
                 <span>${escapeHtml(displayTitle)}</span>
-                ${info.source_name ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[#d4a853]">${escapeHtml(info.source_name)}</span>` : ''}
+                ${info.source_name ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[#d4d4d8]">${escapeHtml(info.source_name)}</span>` : ''}
                 <span id="detailStreamProbeSlot"></span>
             </div>
         `;
@@ -1632,7 +1632,7 @@ async function showDetails(id, vod_name, sourceCode) {
                             ${info.type ? `<div class="detail-item"><span class="detail-label">类型</span><span class="detail-value">${escapeHtml(info.type)}</span></div>` : ''}
                             ${info.year ? `<div class="detail-item"><span class="detail-label">年份</span><span class="detail-value">${escapeHtml(info.year)}</span></div>` : ''}
                             ${info.area ? `<div class="detail-item"><span class="detail-label">地区</span><span class="detail-value">${escapeHtml(info.area)}</span></div>` : ''}
-                            ${info.remarks ? `<div class="detail-item"><span class="detail-label">状态</span><span class="detail-value text-[#d4a853]">${escapeHtml(info.remarks)}</span></div>` : ''}
+                            ${info.remarks ? `<div class="detail-item"><span class="detail-label">状态</span><span class="detail-value text-[#fb7185]">${escapeHtml(info.remarks)}</span></div>` : ''}
                             ${info.director ? `<div class="detail-item"><span class="detail-label">导演</span><span class="detail-value">${escapeHtml(info.director)}</span></div>` : ''}
                             ${info.actor ? `<div class="detail-item md:col-span-2"><span class="detail-label">主演</span><span class="detail-value">${escapeHtml(info.actor)}</span></div>` : ''}
                         </div>
@@ -1842,7 +1842,7 @@ async function importConfigFromUrl() {
             </div>
             <div class="mb-5">
                 <input type="text" id="configUrl" placeholder="https://example.com/IIEAO-Settings.json"
-                       class="w-full px-3.5 py-2.5 bg-[#16161b] border border-white/[0.12] rounded-lg text-sm text-[#f4f4f5] focus:outline-none focus:border-[#d4a853]">
+                       class="w-full px-3.5 py-2.5 bg-[#16161b] border border-white/[0.12] rounded-lg text-sm text-[#f4f4f5] focus:outline-none focus:border-[#e11d48]">
             </div>
             <div class="flex justify-end gap-2">
                 <button type="button" id="cancelUrlImport" class="btn-secondary">取消</button>

@@ -1,6 +1,6 @@
 /*
  * IIEAO 影院级播放页样式
- * 纯黑放映厅画布 + 黑曜石控制台 + 香槟金选中态
+ * 纯黑放映厅画布 + 黑曜石控制台 + 影院绯红选中态
  */
 
 html,
@@ -114,9 +114,9 @@ body {
 }
 
 #lockToggle.is-locked {
-    background-color: rgba(212, 168, 83, 0.16) !important;
-    border-color: rgba(212, 168, 83, 0.48) !important;
-    color: #e6be6a !important;
+    background-color: rgba(225, 29, 72, 0.16) !important;
+    border-color: rgba(225, 29, 72, 0.48) !important;
+    color: #fda4af !important;
 }
 
 /* 加载与错误遮罩 */
@@ -141,7 +141,7 @@ body {
     height: 40px;
     border: 2.5px solid rgba(255, 255, 255, 0.12);
     border-radius: 50%;
-    border-top-color: #d4a853;
+    border-top-color: #e11d48;
     animation: spin 0.85s linear infinite;
 }
 
@@ -227,8 +227,8 @@ body {
     width: 7px;
     height: 7px;
     border-radius: 999px;
-    background-color: #d4a853;
-    box-shadow: 0 0 8px rgba(212, 168, 83, 0.6);
+    background-color: #e11d48;
+    box-shadow: 0 0 8px rgba(225, 29, 72, 0.65);
 }
 
 .resource-info-bar-videos {
@@ -245,9 +245,9 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    background-color: rgba(212, 168, 83, 0.12);
-    border: 1px solid rgba(212, 168, 83, 0.32);
-    color: #e6be6a;
+    background-color: rgba(225, 29, 72, 0.13);
+    border: 1px solid rgba(225, 29, 72, 0.36);
+    color: #fda4af;
     font-weight: 600;
     font-size: 0.8rem;
     cursor: pointer;
@@ -258,9 +258,9 @@ body {
 }
 
 .resource-switch-btn:hover {
-    background-color: rgba(212, 168, 83, 0.22);
-    border-color: rgba(212, 168, 83, 0.52);
-    color: #f3d48b;
+    background-color: rgba(225, 29, 72, 0.22);
+    border-color: rgba(225, 29, 72, 0.55);
+    color: #ffe4e6;
 }
 
 .resource-switch-icon {
@@ -361,13 +361,13 @@ body {
 }
 
 input:checked + .slider {
-    background-color: #d4a853;
-    border-color: #d4a853;
+    background-color: #e11d48;
+    border-color: #e11d48;
 }
 
 input:checked + .slider:before {
     transform: translateX(18px);
-    background-color: #09090b;
+    background-color: #ffffff;
 }
 
 /* 选集网格与按钮 */
@@ -400,9 +400,9 @@ input:checked + .slider:before {
 }
 
 .player-ep-btn.episode-active {
-    background-color: rgba(212, 168, 83, 0.16) !important;
-    border-color: rgba(212, 168, 83, 0.52) !important;
-    color: #f3d48b !important;
+    background-color: rgba(225, 29, 72, 0.16) !important;
+    border-color: rgba(225, 29, 72, 0.52) !important;
+    color: #fda4af !important;
     font-weight: 600;
 }
 
@@ -416,7 +416,7 @@ input:checked + .slider:before {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     color: #f4f4f5;
-    border: 1px solid rgba(212, 168, 83, 0.35);
+    border: 1px solid rgba(225, 29, 72, 0.38);
     padding: 0.55rem 1.1rem;
     border-radius: 999px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);

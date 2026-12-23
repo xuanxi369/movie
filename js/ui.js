@@ -744,7 +744,7 @@ function showImportBox(fun) {
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </div>
-            <div id="dropZone" class="w-full py-8 px-4 bg-[#16161b] rounded-xl border border-dashed border-white/[0.16] hover:border-[#d4a853]/60 transition-colors text-center">
+            <div id="dropZone" class="w-full py-8 px-4 bg-[#16161b] rounded-xl border border-dashed border-white/[0.16] hover:border-[#e11d48]/60 transition-colors text-center">
                 <svg class="mx-auto w-9 h-9 text-[#a1a1aa] mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
                 </svg>
@@ -771,16 +771,16 @@ function showImportBox(fun) {
 
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        dropZone.classList.add('border-[#d4a853]');
+        dropZone.classList.add('border-[#e11d48]');
     });
 
     dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('border-[#d4a853]');
+        dropZone.classList.remove('border-[#e11d48]');
     });
 
     dropZone.addEventListener('drop', (e) => {
         e.preventDefault();
-        dropZone.classList.remove('border-[#d4a853]');
+        dropZone.classList.remove('border-[#e11d48]');
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
             fun(e.dataTransfer.files[0]);
             if (modal.parentNode) document.body.removeChild(modal);

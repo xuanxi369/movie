@@ -693,7 +693,7 @@ function initPlayer(videoUrl, resumePositionOverride = null) {
         autoPlayback: false,
         airplay: true,
         hotkey: false,
-        theme: '#d4a853',
+        theme: '#e11d48',
         lang: navigator.language.toLowerCase(),
         customType: {
             m3u8: function (video, url) {
@@ -1984,7 +1984,7 @@ async function showSwitchResourceModal() {
     modalTitle.innerHTML = `<span class="break-words">测速切换片源 &middot; ${safeVideoTitle}</span>`;
     modalContent.innerHTML = `
         <div class="flex flex-col items-center justify-center py-14 text-[#a1a1aa] gap-3">
-            <div class="w-6 h-6 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
+            <div class="w-6 h-6 border-2 border-[#e11d48] border-t-transparent rounded-full animate-spin"></div>
             <span class="text-sm">正在并发检索并实测各片源流媒体延迟...</span>
         </div>
     `;
@@ -2045,7 +2045,7 @@ async function showSwitchResourceModal() {
                      data-latency="999999"
                      class="poster-card ${isCurrentSource ? 'opacity-90 cursor-default' : ''}"
                      ${!isCurrentSource ? `onclick="switchToResource('${sourceKey}', '${safeVodId}')"` : ''}>
-                <div class="poster-frame ${isCurrentSource ? '!border-[#d4a853]/65' : ''}">
+                <div class="poster-frame ${isCurrentSource ? '!border-[#e11d48]/70' : ''}">
                     ${hasValidPic ? `
                         <img src="${safePic}"
                              alt="${safeName}"
@@ -2072,7 +2072,7 @@ async function showSwitchResourceModal() {
                     ` : ''}
                     ${isCurrentSource ? `
                         <div class="absolute inset-0 z-10 bg-black/55 flex items-center justify-center pointer-events-none">
-                            <span class="px-2.5 py-1 rounded-md bg-[#d4a853] text-[#09090b] text-xs font-semibold shadow">当前线路</span>
+                            <span class="px-2.5 py-1 rounded-md bg-[#e11d48] text-white text-xs font-semibold shadow">当前线路</span>
                         </div>
                     ` : ''}
                 </div>

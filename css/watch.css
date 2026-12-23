@@ -17,7 +17,7 @@ body {
     justify-content: center;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     background-color: #09090b;
-    background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(212, 168, 83, 0.08), transparent 70%);
+    background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(225, 29, 72, 0.07), transparent 70%);
     color: #f4f4f5;
     -webkit-font-smoothing: antialiased;
 }
@@ -79,7 +79,7 @@ body {
     margin: 0 auto 1.35rem;
     border-radius: 50%;
     border: 2.5px solid rgba(255, 255, 255, 0.1);
-    border-top-color: #d4a853;
+    border-top-color: #e11d48;
     animation: watch-spin 0.85s linear infinite;
 }
 
@@ -112,7 +112,7 @@ body {
 }
 
 .redirect-footer a {
-    color: #e6be6a;
+    color: #fb7185;
     text-decoration: none;
     font-weight: 500;
     margin-left: 0.2rem;
@@ -120,6 +120,6 @@ body {
 }
 
 .redirect-footer a:hover {
-    color: #f4d896;
+    color: #fda4af;
     text-decoration: underline;
 }

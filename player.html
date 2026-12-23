@@ -52,7 +52,7 @@
             <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续观看。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                 <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
+                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#e11d48] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
                 <button id="passwordSubmitBtn" type="submit" class="btn-primary w-full mt-4 !py-2.5">验证并播放</button>
             </form>
             <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">识别码不正确，请核对后重试。</p>
@@ -182,7 +182,7 @@
 
     <!-- 键盘与触控倍速提示 -->
     <div class="shortcut-hint" id="shortcutHint">
-        <svg class="w-5 h-5 text-[#d4a853]" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="shortcutIcon">
+        <svg class="w-5 h-5 text-[#fb7185]" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="shortcutIcon">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
         </svg>
         <span id="shortcutText"></span>
@@ -233,7 +233,7 @@
     <!-- 全局加载遮罩 -->
     <div id="loading" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center z-[10001]">
         <div class="bg-[#131317] px-6 py-4 rounded-xl border border-white/[0.1] flex items-center gap-3.5 shadow-2xl">
-            <div class="w-5 h-5 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
+            <div class="w-5 h-5 border-2 border-[#e11d48] border-t-transparent rounded-full animate-spin"></div>
             <p class="text-[#f4f4f5] text-sm font-medium">正在切换播放线路...</p>
         </div>
     </div>

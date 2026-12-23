@@ -16,8 +16,8 @@
 
 .search-command-bar:focus-within {
     background-color: #16161b;
-    border-color: rgba(212, 168, 83, 0.55);
-    box-shadow: 0 0 0 3px rgba(212, 168, 83, 0.08), var(--shadow-sm);
+    border-color: rgba(225, 29, 72, 0.52);
+    box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.1), var(--shadow-sm);
 }
 
 .search-command-icon {
@@ -146,7 +146,7 @@
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--accent-text);
     margin-bottom: 0.65rem;
 }
 
@@ -395,5 +395,5 @@
 .source-filter-chip.active {
     background: var(--accent-soft);
     border-color: var(--accent-border);
-    color: var(--accent);
+    color: #fda4af;
 }

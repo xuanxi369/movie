@@ -48,7 +48,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
                     </svg>
                     <span class="hidden sm:inline">片源设置</span>
-                    <span id="headerApiBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.07] text-[#d4a853] font-semibold">0</span>
+                    <span id="headerApiBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.08] text-[#e4e4e7] font-semibold">0</span>
                 </button>
             </div>
         </div>
@@ -127,9 +127,9 @@
                 <div id="customApisList" class="max-h-36 overflow-y-auto space-y-1.5"></div>
 
                 <div id="addCustomApiForm" class="hidden mt-3 p-3 bg-[#0d0d10] border border-white/[0.07] rounded-lg space-y-2">
-                    <input type="text" id="customApiName" placeholder="接口名称（例如：自有采集站）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
-                    <input type="text" id="customApiUrl" placeholder="https://example.com/api.php/provide/vod" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
-                    <input type="text" id="customApiDetail" placeholder="详情页地址（可选）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#d4a853]" autocomplete="off">
+                    <input type="text" id="customApiName" placeholder="接口名称（例如：自有采集站）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#e11d48]" autocomplete="off">
+                    <input type="text" id="customApiUrl" placeholder="https://example.com/api.php/provide/vod" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#e11d48]" autocomplete="off">
+                    <input type="text" id="customApiDetail" placeholder="详情页地址（可选）" class="w-full bg-[#16161b] border border-white/[0.1] text-sm text-[#f4f4f5] px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#e11d48]" autocomplete="off">
                     <div class="flex gap-2 pt-1">
                         <button type="button" onclick="addCustomApi()" class="btn-primary !py-1.5 !px-3 !text-xs">添加</button>
                         <button type="button" onclick="cancelAddCustomApi()" class="btn-secondary !py-1.5 !px-3 !text-xs">取消</button>
@@ -373,7 +373,7 @@
             <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续浏览。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                 <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#d4a853] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
+                <input type="password" id="passwordInput" class="w-full bg-[#18181c] border border-white/[0.12] text-[#f4f4f5] px-4 py-2.5 rounded-lg focus:outline-none focus:border-[#e11d48] transition-colors text-sm" placeholder="请输入登录识别码" autocomplete="new-password">
                 <button id="passwordSubmitBtn" type="submit" class="btn-primary w-full mt-4 !py-2.5">验证并进入</button>
             </form>
             <p id="passwordError" class="text-red-400 text-xs mt-3 hidden">识别码不正确，请核对后重试。</p>
@@ -409,7 +409,7 @@
     <!-- 全局加载遮罩 -->
     <div id="loading" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50">
         <div class="bg-[#131317] px-6 py-4 rounded-xl border border-white/[0.1] flex items-center gap-3.5 shadow-2xl">
-            <div class="w-5 h-5 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
+            <div class="w-5 h-5 border-2 border-[#e11d48] border-t-transparent rounded-full animate-spin"></div>
             <p class="text-[#f4f4f5] text-sm font-medium">正在处理请求...</p>
         </div>
     </div>
