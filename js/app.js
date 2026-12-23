@@ -15,11 +15,21 @@ const videoMetaCache = new Map();
 let lastSearchResults = [];
 let activeSearchSourceFilter = 'all';
 
+// 海报墙整行排布参数（严格按当前网格列数整数倍渲染，杜绝末尾缺口）
+const POSTER_INITIAL_ROWS = 4;
+const POSTER_LOAD_MORE_ROWS = 3;
+let lastPosterGridCols = 0;
+let posterResizeTimer = null;
+
 // 海报墙状态
 const posterWallState = {
     initialized: false,
     loading: false,
-    page: 1,
+    page: 0,
+    refreshOffset: 0,
+    hasMore: true,
+    visibleRows: POSTER_INITIAL_ROWS,
+    renderedCount: 0,
     category: 'all',
     source: 'all',
     items: [],
@@ -83,7 +93,7 @@ document.addEventListener('DOMContentLoaded', function () {
 function tryStartPosterWall() {
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
-            renderPosterSkeletons(12);
+            renderPosterSkeletons(3);
             return;
         }
     }
@@ -265,9 +275,31 @@ async function fetchVodFeedFromSource(apiId, page = 1) {
     }
 }
 
-function renderPosterSkeletons(count = 12) {
+// 动态测量当前海报网格列数，确保任意断点下均按整行对齐
+function getPosterGridColumns(gridEl) {
+    const grid = gridEl || document.getElementById('posterWallGrid');
+    if (grid && grid.offsetParent !== null) {
+        const computed = window.getComputedStyle(grid).gridTemplateColumns;
+        if (computed && computed !== 'none') {
+            const tracks = computed.trim().split(/\s+/).filter(Boolean);
+            if (tracks.length >= 1 && tracks.length <= 12) {
+                return tracks.length;
+            }
+        }
+    }
+    const width = window.innerWidth || 1280;
+    if (width >= 1280) return 6;
+    if (width >= 1024) return 5;
+    if (width >= 768) return 4;
+    if (width >= 640) return 3;
+    return 2;
+}
+
+function renderPosterSkeletons(rows = 3) {
     const grid = document.getElementById('posterWallGrid');
     if (!grid) return;
+    const cols = getPosterGridColumns(grid);
+    const count = Math.max(cols, rows * cols);
     grid.innerHTML = Array.from({ length: count }).map(() => `
         <div class="poster-skeleton">
             <div class="poster-skeleton-box"></div>
@@ -277,16 +309,45 @@ function renderPosterSkeletons(count = 12) {
     `).join('');
 }
 
+// 自动补齐缓冲区，确保当前分类下的影片数量满足整行展示目标
+async function fillPosterBufferToCount(targetCount, maxPagesToFetch = 3) {
+    let fetchedPages = 0;
+    const cols = getPosterGridColumns();
+    const effectiveMaxPages = posterWallState.category !== 'all'
+        ? Math.max(maxPagesToFetch, 6)
+        : maxPagesToFetch;
+
+    while (
+        posterWallState.hasMore &&
+        (
+            (getFilteredPosterItems().length < targetCount && fetchedPages < effectiveMaxPages) ||
+            (getFilteredPosterItems().length < cols && fetchedPages < effectiveMaxPages + 3)
+        )
+    ) {
+        posterWallState.page += 1;
+        const pageNum = ((posterWallState.page - 1 + posterWallState.refreshOffset) % 50) + 1;
+        const rawReceived = await fetchAndMergePosterPage(pageNum);
+        fetchedPages += 1;
+        if (rawReceived === 0) {
+            posterWallState.hasMore = false;
+            break;
+        }
+    }
+}
+
 async function initPosterWall(reset = true) {
     if (posterWallState.loading) return;
     posterWallState.loading = true;
     posterWallState.initialized = true;
 
     if (reset) {
-        posterWallState.page = 1;
+        posterWallState.page = 0;
+        posterWallState.hasMore = true;
+        posterWallState.visibleRows = POSTER_INITIAL_ROWS;
+        posterWallState.renderedCount = 0;
         posterWallState.items = [];
         posterWallState.seenKeys.clear();
-        renderPosterSkeletons(12);
+        renderPosterSkeletons(3);
     }
 
     const loadMoreBtn = document.getElementById('posterLoadMoreBtn');
@@ -296,14 +357,9 @@ async function initPosterWall(reset = true) {
     }
 
     try {
-        await fetchAndMergePosterPage(posterWallState.page);
-
-        // 若当前选中的细分分类结果偏少，自动补抓下一页丰富片单
-        const filteredCount = getFilteredPosterItems().length;
-        if (posterWallState.category !== 'all' && filteredCount < 12) {
-            posterWallState.page += 1;
-            await fetchAndMergePosterPage(posterWallState.page);
-        }
+        const cols = getPosterGridColumns();
+        const targetCount = posterWallState.visibleRows * cols;
+        await fillPosterBufferToCount(targetCount, 4);
 
         updateHeroSpotlightCandidates();
         renderPosterWallGrid();
@@ -328,6 +384,11 @@ async function fetchAndMergePosterPage(page) {
     const sourceLists = settled
         .filter(r => r.status === 'fulfilled' && Array.isArray(r.value) && r.value.length > 0)
         .map(r => r.value);
+
+    const rawCount = sourceLists.reduce((sum, list) => sum + list.length, 0);
+    if (rawCount === 0) {
+        return 0;
+    }
 
     // 交错合并多源结果，确保首页呈现多元片单而非单一站点刷屏
     const interleaved = [];
@@ -377,6 +438,8 @@ async function fetchAndMergePosterPage(page) {
         const bHasPic = typeof b.vod_pic === 'string' && /^https?:\/\//i.test(b.vod_pic) ? 1 : 0;
         return bHasPic - aHasPic;
     });
+
+    return rawCount;
 }
 
 function cacheVideoMeta(item) {
@@ -549,9 +612,12 @@ function renderPosterWallGrid() {
     const loadMoreWrap = document.getElementById('posterLoadMoreWrap');
     if (!grid) return;
 
+    const cols = getPosterGridColumns(grid);
+    lastPosterGridCols = cols;
     const list = getFilteredPosterItems();
 
     if (!list || list.length === 0) {
+        posterWallState.renderedCount = 0;
         grid.innerHTML = `
             <div class="col-span-full py-16 text-center bg-[#131317] border border-white/[0.06] rounded-2xl">
                 <svg class="mx-auto w-10 h-10 text-[#52525b] mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -559,7 +625,7 @@ function renderPosterWallGrid() {
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M9 10h6M9 14h4"></path>
                 </svg>
                 <p class="text-sm font-medium text-[#e4e4e7]">当前分类下暂未获取到海报数据</p>
-                <p class="text-xs text-[#71717a] mt-1 mb-4">可点击下方加载更多或切换右上角数据源重试</p>
+                <p class="text-xs text-[#71717a] mt-1 mb-4">可点击下方刷新或切换右上角数据源重试</p>
                 <button type="button" onclick="refreshPosterWall()" class="btn-secondary !text-xs">重新拉取片单</button>
             </div>
         `;
@@ -567,25 +633,47 @@ function renderPosterWallGrid() {
         return;
     }
 
-    grid.innerHTML = list.map(item => createPosterCardHtml(item, { showSource: true })).join('');
+    const desiredCount = Math.max(cols, posterWallState.visibleRows * cols);
+    const cappedCount = Math.min(list.length, desiredCount);
+
+    // 核心规整算法：当可用影片不少于 1 行时，向下取整为列数的严格整数倍，将余数留存在缓冲区，彻底消除末尾缺口
+    const displayCount = cappedCount >= cols
+        ? Math.floor(cappedCount / cols) * cols
+        : cappedCount;
+
+    const visibleItems = list.slice(0, displayCount);
+    posterWallState.renderedCount = visibleItems.length;
+
+    grid.innerHTML = visibleItems.map(item => createPosterCardHtml(item, { showSource: true })).join('');
+
     if (loadMoreWrap) {
-        loadMoreWrap.classList.remove('hidden');
+        const hasBufferedFullRow = (list.length - displayCount) >= cols;
+        if (posterWallState.hasMore || hasBufferedFullRow) {
+            loadMoreWrap.classList.remove('hidden');
+        } else {
+            loadMoreWrap.classList.add('hidden');
+        }
     }
 }
 
 async function switchPosterCategory(category) {
     posterWallState.category = category;
+    posterWallState.visibleRows = POSTER_INITIAL_ROWS;
     document.querySelectorAll('#posterCategoryTabs .category-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.category === category);
     });
 
+    const cols = getPosterGridColumns();
+    const targetCount = posterWallState.visibleRows * cols;
     const currentFiltered = getFilteredPosterItems();
-    if (category !== 'all' && currentFiltered.length < 10 && !posterWallState.loading) {
+
+    if (currentFiltered.length < targetCount && posterWallState.hasMore && !posterWallState.loading) {
         posterWallState.loading = true;
-        renderPosterSkeletons(6);
+        if (currentFiltered.length < cols) {
+            renderPosterSkeletons(2);
+        }
         try {
-            posterWallState.page += 1;
-            await fetchAndMergePosterPage(posterWallState.page);
+            await fillPosterBufferToCount(targetCount, 4);
         } finally {
             posterWallState.loading = false;
         }
@@ -595,6 +683,7 @@ async function switchPosterCategory(category) {
 
 function handlePosterSourceChange(sourceVal) {
     posterWallState.source = sourceVal || 'all';
+    posterWallState.refreshOffset = 0;
     initPosterWall(true);
 }
 
@@ -605,15 +694,20 @@ async function refreshPosterWall() {
         icon.style.transform = 'rotate(360deg)';
         setTimeout(() => { icon.style.transform = ''; }, 520);
     }
-    const nextStartPage = (posterWallState.page % 5) + 1;
+
+    posterWallState.refreshOffset = (posterWallState.refreshOffset + Math.max(1, posterWallState.page)) % 20;
     posterWallState.loading = true;
-    posterWallState.page = nextStartPage;
+    posterWallState.page = 0;
+    posterWallState.hasMore = true;
+    posterWallState.visibleRows = POSTER_INITIAL_ROWS;
+    posterWallState.renderedCount = 0;
     posterWallState.items = [];
     posterWallState.seenKeys.clear();
-    renderPosterSkeletons(12);
+    renderPosterSkeletons(3);
 
     try {
-        await fetchAndMergePosterPage(posterWallState.page);
+        const cols = getPosterGridColumns();
+        await fillPosterBufferToCount(posterWallState.visibleRows * cols, 4);
         updateHeroSpotlightCandidates();
         renderPosterWallGrid();
     } finally {
@@ -631,9 +725,26 @@ async function loadMorePosters() {
     }
 
     try {
-        posterWallState.page += 1;
-        await fetchAndMergePosterPage(posterWallState.page);
+        const cols = getPosterGridColumns();
+        const prevRendered = posterWallState.renderedCount;
+        const baseRows = Math.max(POSTER_INITIAL_ROWS, Math.floor(prevRendered / cols));
+        posterWallState.visibleRows = baseRows + POSTER_LOAD_MORE_ROWS;
+
+        const targetCount = posterWallState.visibleRows * cols;
+        const minNextRowCount = prevRendered + cols;
+
+        await fillPosterBufferToCount(targetCount, 4);
+
+        // 若细分分类稀疏导致尚未凑满新增的至少 1 整行，则再补抓最多 2 页
+        if (getFilteredPosterItems().length < minNextRowCount && posterWallState.hasMore) {
+            await fillPosterBufferToCount(minNextRowCount, 2);
+        }
+
         renderPosterWallGrid();
+
+        if (posterWallState.renderedCount <= prevRendered && !posterWallState.hasMore) {
+            showToast('已加载全部完整行片单', 'info');
+        }
     } finally {
         posterWallState.loading = false;
         if (loadMoreBtn) {
@@ -1088,6 +1199,38 @@ function setupEventListeners() {
             localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, e.target.checked);
         });
     }
+
+    // 视口或容器尺寸改变导致网格列数变化时，自动重排海报墙以保持每行严丝合缝无缺口
+    const syncPosterColumnsOnResize = function () {
+        if (posterResizeTimer) clearTimeout(posterResizeTimer);
+        posterResizeTimer = setTimeout(async function () {
+            if (!posterWallState.initialized || posterWallState.loading) return;
+            const grid = document.getElementById('posterWallGrid');
+            if (!grid || grid.offsetParent === null) return;
+            const nextCols = getPosterGridColumns(grid);
+            if (nextCols !== lastPosterGridCols) {
+                const needed = posterWallState.visibleRows * nextCols;
+                if (getFilteredPosterItems().length < needed && posterWallState.hasMore) {
+                    posterWallState.loading = true;
+                    try {
+                        await fillPosterBufferToCount(needed, 2);
+                    } finally {
+                        posterWallState.loading = false;
+                    }
+                }
+                renderPosterWallGrid();
+            }
+        }, 120);
+    };
+
+    window.addEventListener('resize', syncPosterColumnsOnResize);
+    if (typeof ResizeObserver === 'function') {
+        const posterGridEl = document.getElementById('posterWallGrid');
+        if (posterGridEl) {
+            const ro = new ResizeObserver(syncPosterColumnsOnResize);
+            ro.observe(posterGridEl);
+        }
+    }
 }
 
 // ========================
@@ -1112,6 +1255,8 @@ function resetSearchArea() {
     renderContinueWatchingShelf();
     if (!posterWallState.initialized) {
         tryStartPosterWall();
+    } else {
+        renderPosterWallGrid();
     }
 
     try {

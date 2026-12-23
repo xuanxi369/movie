@@ -41,20 +41,22 @@ body {
 }
 
 .brand-icon-box {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 8px;
-    background: linear-gradient(145deg, #1d1d24, #111115);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #d4a853;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
 }
 
-.brand-icon-box svg {
-    width: 16px;
-    height: 16px;
+.brand-icon-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
 }
 
 .brand-name {

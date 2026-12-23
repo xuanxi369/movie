@@ -7,8 +7,11 @@
     <title>IIEAO 开源观影</title>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9442202998573475" crossorigin="anonymous"></script>
 
-    <link rel="icon" href="image/logo.png">
-    <link rel="apple-touch-icon" href="image/logo-black.png">
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="icon" type="image/svg+xml" href="image/logo.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="image/icon-32.png">
+    <link rel="icon" type="image/png" sizes="128x128" href="image/icon-128.png">
+    <link rel="apple-touch-icon" href="image/logo.png">
     <link rel="manifest" href="manifest.json">
 
     <script src="libs/tailwindcss.min.js"></script>
@@ -25,10 +28,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <a href="/" onclick="resetToHome(); return false;" class="brand-mark" aria-label="返回首页">
                 <span class="brand-badge">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
-                    </svg>
+                    <img src="image/icon-128.png" alt="IIEAO" class="brand-logo-img">
                 </span>
                 <span class="brand-title">IIEAO</span>
                 <span class="brand-subtitle hidden sm:inline">开源观影</span>
@@ -294,7 +294,7 @@
                 </div>
 
                 <!-- 海报网格 -->
-                <div id="posterWallGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+                <div id="posterWallGrid" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
 
                 <!-- 加载更多 -->
                 <div id="posterLoadMoreWrap" class="mt-10 text-center hidden">
@@ -328,7 +328,7 @@
             <div id="searchSourceFilters" class="source-filter-bar mb-5 hidden"></div>
 
             <!-- 搜索结果海报网格 -->
-            <div id="results" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+            <div id="results" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
         </section>
     </main>
 
@@ -337,10 +337,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717a]">
             <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
                 <div class="flex items-center gap-2 text-[#a1a1aa] font-semibold tracking-wider">
-                    <svg class="w-4 h-4 text-[#d4a853]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="2.5" stroke-width="1.8"></rect>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 9l5 3-5 3V9z"></path>
-                    </svg>
+                    <img src="image/icon-32.png" alt="IIEAO" class="footer-brand-logo">
                     <span>IIEAO OPEN SOURCE MOVIE</span>
                 </div>
                 <span>2026 &copy; Charles &middot; Millychck@gmail.com</span>
