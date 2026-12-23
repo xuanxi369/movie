@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="referrer" content="same-origin">
     <title>正在播放 - IIEAO 开源观影</title>
 
@@ -36,18 +36,19 @@
 
             <h1 id="videoTitle" class="text-sm sm:text-base font-semibold text-[#f4f4f5] flex-1 text-center overflow-x-auto whitespace-nowrap truncate custom-title-scroll px-2"></h1>
 
-            <a href="#" id="goBack" onclick="goBack(event)" class="btn-secondary !py-1.5 !px-3 !text-xs flex-shrink-0">
+            <a href="#" id="goBack" onclick="goBack(event)" class="btn-secondary !py-1.5 !px-2.5 sm:!px-3 !text-xs flex-shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
                 </svg>
-                <span>返回上页</span>
+                <span class="hidden sm:inline">返回上页</span>
+                <span class="sm:hidden">返回</span>
             </a>
         </div>
     </header>
 
     <!-- 密码验证弹窗 -->
-    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[9500]">
-        <div class="modal-shell w-full max-w-md p-6 sm:p-7">
+    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-3.5 sm:p-4 z-[9500]">
+        <div class="modal-shell w-full max-w-md p-5 sm:p-7">
             <h2 id="passwordModalTitle" class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
             <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续观看。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
@@ -60,9 +61,9 @@
     </div>
 
     <!-- 主放映与选集区 -->
-    <main class="flex-1 w-full px-3 sm:px-6 py-4 sm:py-6">
+    <main class="flex-1 w-full px-2.5 sm:px-6 py-2.5 sm:py-6">
         <!-- 视频画布容器 -->
-        <div id="playerContainer" class="player-container mb-3.5">
+        <div id="playerContainer" class="player-container mb-2.5 sm:mb-3.5">
             <div class="player-stage-shell">
                 <div id="player" class="player-placeholder">
                     <div class="loading-container">
@@ -104,7 +105,7 @@
         </div>
 
         <!-- 当前片源信息与快速换源栏 -->
-        <div class="player-container mb-3.5">
+        <div class="player-container mb-2.5 sm:mb-3.5">
             <div id="resourceInfoBarContainer">
                 <!-- 由 js/player.js 动态注入 -->
             </div>
@@ -172,7 +173,7 @@
 
                 <!-- 剧集网格 -->
                 <div class="episode-grid" id="episodesGrid">
-                    <div class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 gap-2" id="episodesList">
+                    <div class="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 gap-2" id="episodesList">
                         <div class="col-span-full text-center text-[#71717a] text-sm py-8">正在加载剧集列表...</div>
                     </div>
                 </div>
@@ -199,8 +200,9 @@
                 <span>2026 &copy; Charles &middot; Millychck@gmail.com</span>
             </div>
 
-            <div class="flex items-center gap-4">
-                <span>方向键快进退 &middot; Alt+方向键切集 &middot; F 全屏</span>
+            <div class="flex items-center gap-3 sm:gap-4">
+                <span class="sm:hidden">长按画面倍速播放 &middot; 支持横屏全屏</span>
+                <span class="hidden sm:inline">方向键快进退 &middot; Alt+方向键切集 &middot; F 全屏</span>
                 <span class="text-white/15">|</span>
                 <a href="privacy.html" class="text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors">隐私政策</a>
             </div>
@@ -208,11 +210,11 @@
     </footer>
 
     <!-- 切换片源模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4 z-[10000]">
-        <div class="modal-shell w-full max-w-5xl max-h-[88vh] flex flex-col p-5 sm:p-7">
-            <div class="flex justify-between items-start gap-4 mb-4 flex-none">
-                <div>
-                    <h2 id="modalTitle" class="text-lg sm:text-xl font-bold text-[#f4f4f5] break-words"></h2>
+    <div id="modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden flex items-end sm:items-center justify-center p-0 sm:p-4 z-[10000]">
+        <div class="modal-shell w-full max-w-5xl max-h-[90dvh] sm:max-h-[88vh] flex flex-col p-4 sm:p-7">
+            <div class="flex justify-between items-start gap-3 sm:gap-4 mb-3 sm:mb-4 flex-none">
+                <div class="min-w-0">
+                    <h2 id="modalTitle" class="text-base sm:text-xl font-bold text-[#f4f4f5] break-words"></h2>
                     <p class="text-xs text-[#71717a] mt-1">并发检索已启用的采集片源，点击即可无缝切换当前集数</p>
                 </div>
                 <button type="button" onclick="closeModal()" class="close-btn flex-shrink-0" aria-label="关闭窗口">

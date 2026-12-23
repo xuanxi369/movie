@@ -319,10 +319,16 @@
     gap: 0.5rem;
 }
 
-.continue-card:hover {
-    background: var(--surface-2);
-    border-color: var(--border-default);
-    transform: translateY(-2px);
+.continue-card:active {
+    transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .continue-card:hover {
+        background: var(--surface-2);
+        border-color: var(--border-default);
+        transform: translateY(-2px);
+    }
 }
 
 /* 海报墙与结果区严格等宽等高矩阵网格 */
@@ -330,7 +336,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
-    gap: 1rem;
+    gap: 0.75rem;
     align-items: stretch;
 }
 
@@ -396,4 +402,103 @@
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: #fda4af;
+}
+
+/* 首页移动端精细适配 (< 640px) */
+@media (max-width: 639px) {
+    .search-command-bar {
+        height: 2.95rem;
+        padding: 0 0.35rem 0 0.85rem;
+        border-radius: 12px;
+    }
+
+    .search-command-icon {
+        width: 17px;
+        height: 17px;
+        margin-right: 0.5rem;
+    }
+
+    /* 16px 字号阻止 iOS Safari 点击搜索框时自动缩放页面 */
+    .search-command-input {
+        font-size: 16px;
+    }
+
+    .search-submit-btn {
+        height: 2.25rem;
+        padding: 0 0.95rem;
+        font-size: 0.84rem;
+        border-radius: 9px;
+    }
+
+    .hero-spotlight {
+        min-height: 0;
+        border-radius: 14px;
+    }
+
+    .hero-backdrop {
+        filter: blur(32px) brightness(0.38) saturate(1.12);
+    }
+
+    .hero-content {
+        padding: 1.15rem 1.05rem;
+        gap: 1rem;
+    }
+
+    .hero-eyebrow {
+        font-size: 0.7rem;
+        margin-bottom: 0.42rem;
+    }
+
+    .hero-title {
+        font-size: 1.3rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .hero-meta-row {
+        gap: 0.4rem;
+        margin-bottom: 0.6rem;
+        font-size: 0.76rem;
+    }
+
+    .hero-pill {
+        padding: 0.14rem 0.5rem;
+        font-size: 0.72rem;
+    }
+
+    .hero-desc {
+        font-size: 0.82rem;
+        line-height: 1.56;
+        margin-bottom: 0.95rem;
+        -webkit-line-clamp: 2;
+    }
+
+    .hero-actions .btn-primary,
+    .hero-actions .btn-secondary {
+        padding: 0.52rem 0.85rem;
+        font-size: 0.81rem;
+    }
+
+    .continue-watching-strip {
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .continue-watching-strip .continue-card {
+        min-width: min(76vw, 272px);
+        max-width: 280px;
+        flex-shrink: 0;
+        scroll-snap-align: start;
+        padding: 0.75rem 0.88rem;
+    }
+
+    .category-tab {
+        padding: 0.42rem 0.88rem;
+        font-size: 0.82rem;
+    }
+
+    .source-select {
+        height: 38px;
+        font-size: 16px;
+        padding: 0 2rem 0 0.75rem;
+    }
 }

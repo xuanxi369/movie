@@ -132,8 +132,9 @@ function renderContinueWatchingShelf() {
     const recentItems = history.slice(0, 4);
 
     grid.innerHTML = recentItems.map(item => {
-        const safeTitle = escapeHtml(item.title || '未知影片');
-        const sourceLabel = escapeHtml(formatSourceDisplayName(item.sourceName));
+        const cleanTitle = cleanMediaText(item.title || '未知影片') || '未知影片';
+        const safeTitle = escapeHtml(cleanTitle);
+        const sourceLabel = escapeHtml(cleanMediaText(formatSourceDisplayName(item.sourceName)));
         const epLabel = item.episodeIndex !== undefined ? `第 ${item.episodeIndex + 1} 集` : '继续播放';
         let percent = 0;
         let timeLabel = formatTimestamp(item.timestamp);
@@ -144,7 +145,7 @@ function renderContinueWatchingShelf() {
         }
 
         const jsSafeUrl = String(item.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const jsSafeTitle = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const jsSafeTitle = String(cleanTitle).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
         return `
             <div class="continue-card group" onclick="playFromHistory('${jsSafeUrl}', '${jsSafeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
@@ -276,12 +277,25 @@ async function fetchVodFeedFromSource(apiId, page = 1) {
         const data = await response.json();
         if (!data || !Array.isArray(data.list)) return [];
 
-        return data.list.map(item => ({
-            ...item,
-            source_name: apiName,
-            source_code: apiId,
-            category_group: classifyVodCategory(item.type_name || '', item.vod_name || '')
-        }));
+        return data.list.map(item => {
+            const cleanedName = cleanMediaText(item.vod_name || '');
+            const cleanedType = cleanMediaText(item.type_name || '');
+            return {
+                ...item,
+                vod_name: cleanedName,
+                type_name: cleanedType,
+                vod_remarks: cleanMediaText(item.vod_remarks || ''),
+                vod_year: cleanMediaText(item.vod_year || ''),
+                vod_area: cleanMediaText(item.vod_area || ''),
+                vod_actor: cleanMediaText(item.vod_actor || ''),
+                vod_director: cleanMediaText(item.vod_director || ''),
+                vod_content: cleanMediaText(item.vod_content || '', { preserveLineBreaks: true }),
+                vod_blurb: cleanMediaText(item.vod_blurb || '', { preserveLineBreaks: true }),
+                source_name: apiName,
+                source_code: apiId,
+                category_group: classifyVodCategory(cleanedType, cleanedName)
+            };
+        });
     } catch (err) {
         clearTimeout(timeoutId);
         return [];
@@ -514,25 +528,31 @@ function renderHeroSpotlight() {
     }
 
     if (titleEl) {
-        titleEl.textContent = featured.vod_name || '精选影片';
+        titleEl.textContent = cleanMediaText(featured.vod_name) || '精选影片';
     }
 
     if (metaEl) {
         const pills = [];
-        if (featured.type_name) pills.push(`<span class="hero-pill">${escapeHtml(featured.type_name)}</span>`);
-        if (featured.vod_year) pills.push(`<span class="hero-pill">${escapeHtml(featured.vod_year)}</span>`);
-        if (featured.vod_remarks) pills.push(`<span class="hero-pill !bg-[#e11d48]/15 !text-[#fda4af] !border-[#e11d48]/35">${escapeHtml(featured.vod_remarks)}</span>`);
-        if (featured.source_name) pills.push(`<span class="text-xs text-[#a1a1aa]">片源：${escapeHtml(featured.source_name)}</span>`);
+        const cleanType = cleanMediaText(featured.type_name);
+        const cleanYear = cleanMediaText(featured.vod_year);
+        const cleanRemarks = cleanMediaText(featured.vod_remarks);
+        const cleanSource = cleanMediaText(featured.source_name);
+        if (cleanType) pills.push(`<span class="hero-pill">${escapeHtml(cleanType)}</span>`);
+        if (cleanYear) pills.push(`<span class="hero-pill">${escapeHtml(cleanYear)}</span>`);
+        if (cleanRemarks) pills.push(`<span class="hero-pill !bg-[#e11d48]/15 !text-[#fda4af] !border-[#e11d48]/35">${escapeHtml(cleanRemarks)}</span>`);
+        if (cleanSource) pills.push(`<span class="text-xs text-[#a1a1aa]">片源：${escapeHtml(cleanSource)}</span>`);
         metaEl.innerHTML = pills.join('');
     }
 
     if (descEl) {
-        const rawDesc = (featured.vod_content || featured.vod_blurb || featured.vod_actor || '').replace(/<[^>]+>/g, '').trim();
+        const rawDesc = cleanMediaText(featured.vod_content || featured.vod_blurb || featured.vod_actor || '');
         descEl.textContent = rawDesc || '点击查看完整剧集列表与多线路高清播放源。';
     }
 
+    const cleanFeaturedName = cleanMediaText(featured.vod_name) || '';
+
     if (posterWrap) {
-        const safeName = escapeHtml(featured.vod_name || '');
+        const safeName = escapeHtml(cleanFeaturedName);
         posterWrap.innerHTML = `
             <img src="${escapeHtml(featured.vod_pic)}"
                  alt="${safeName}"
@@ -542,12 +562,12 @@ function renderHeroSpotlight() {
                  onerror="handlePosterImgError(this)">
         `;
         const safeId = String(featured.vod_id || '').replace(/[^\w-]/g, '');
-        posterWrap.onclick = () => showDetails(safeId, featured.vod_name || '', featured.source_code || '');
+        posterWrap.onclick = () => showDetails(safeId, cleanFeaturedName, featured.source_code || '');
     }
 
     if (playBtn) {
         const safeId = String(featured.vod_id || '').replace(/[^\w-]/g, '');
-        playBtn.onclick = () => showDetails(safeId, featured.vod_name || '', featured.source_code || '');
+        playBtn.onclick = () => showDetails(safeId, cleanFeaturedName, featured.source_code || '');
     }
 }
 
@@ -560,14 +580,14 @@ function cycleHeroSpotlight() {
 // 构建统一 2:3 电影海报卡片 HTML
 function createPosterCardHtml(item, options = {}) {
     const safeId = item.vod_id ? String(item.vod_id).replace(/[^\w-]/g, '') : '';
-    const rawName = String(item.vod_name || '未命名影片');
+    const rawName = cleanMediaText(item.vod_name) || '未命名影片';
     const safeName = escapeHtml(rawName);
     const jsSafeName = rawName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const sourceCode = String(item.source_code || '').replace(/[^\w-]/g, '');
-    const safeSourceName = escapeHtml(item.source_name || '');
-    const safeType = escapeHtml(item.type_name || '');
-    const safeYear = escapeHtml(item.vod_year || '');
-    const safeRemarks = escapeHtml(item.vod_remarks || '');
+    const safeSourceName = escapeHtml(cleanMediaText(item.source_name || ''));
+    const safeType = escapeHtml(cleanMediaText(item.type_name || ''));
+    const safeYear = escapeHtml(cleanMediaText(item.vod_year || ''));
+    const safeRemarks = escapeHtml(cleanMediaText(item.vod_remarks || ''));
     const hasCover = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
     const apiUrlAttr = item.api_url ? `data-api-url="${escapeHtml(item.api_url)}"` : '';
 
@@ -1571,26 +1591,26 @@ async function showDetails(id, vod_name, sourceCode) {
 
         const cached = videoMetaCache.get(`${sourceCode}_${String(id).replace(/[^\w-]/g, '')}`) || {};
         const info = {
-            title: (data.videoInfo && data.videoInfo.title) || vod_name || '未知影片',
+            title: cleanMediaText((data.videoInfo && data.videoInfo.title) || vod_name) || '未知影片',
             cover: (data.videoInfo && data.videoInfo.cover) || cached.cover || '',
-            type: (data.videoInfo && data.videoInfo.type) || cached.type || '',
-            year: (data.videoInfo && data.videoInfo.year) || cached.year || '',
-            area: (data.videoInfo && data.videoInfo.area) || cached.area || '',
-            director: (data.videoInfo && data.videoInfo.director) || cached.director || '',
-            actor: (data.videoInfo && data.videoInfo.actor) || cached.actor || '',
-            remarks: (data.videoInfo && data.videoInfo.remarks) || cached.remarks || '',
-            desc: (data.videoInfo && data.videoInfo.desc) || cached.desc || '',
-            source_name: (data.videoInfo && data.videoInfo.source_name) || cached.source_name || formatSourceDisplayName(sourceCode)
+            type: cleanMediaText((data.videoInfo && data.videoInfo.type) || cached.type || ''),
+            year: cleanMediaText((data.videoInfo && data.videoInfo.year) || cached.year || ''),
+            area: cleanMediaText((data.videoInfo && data.videoInfo.area) || cached.area || ''),
+            director: cleanMediaText((data.videoInfo && data.videoInfo.director) || cached.director || ''),
+            actor: cleanMediaText((data.videoInfo && data.videoInfo.actor) || cached.actor || ''),
+            remarks: cleanMediaText((data.videoInfo && data.videoInfo.remarks) || cached.remarks || ''),
+            desc: cleanMediaText((data.videoInfo && data.videoInfo.desc) || cached.desc || '', { preserveLineBreaks: true }),
+            source_name: cleanMediaText((data.videoInfo && data.videoInfo.source_name) || cached.source_name || formatSourceDisplayName(sourceCode))
         };
 
-        const displayTitle = vod_name || info.title || '未知影片';
+        const displayTitle = cleanMediaText(vod_name) || info.title || '未知影片';
         currentVideoTitle = displayTitle;
         try {
             localStorage.setItem('currentVideoCover', info.cover || '');
         } catch (e) {}
 
         modalTitle.innerHTML = `
-            <div class="flex flex-wrap items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
                 <span>${escapeHtml(displayTitle)}</span>
                 ${info.source_name ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[#d4d4d8]">${escapeHtml(info.source_name)}</span>` : ''}
                 <span id="detailStreamProbeSlot"></span>
@@ -1601,7 +1621,7 @@ async function showDetails(id, vod_name, sourceCode) {
             currentEpisodes = data.episodes;
             currentEpisodeIndex = 0;
 
-            const descriptionText = info.desc ? String(info.desc).replace(/<[^>]+>/g, '').trim() : '';
+            const descriptionText = info.desc;
             const hasCover = typeof info.cover === 'string' && /^https?:\/\//i.test(info.cover);
             const firstEpUrl = String(data.episodes[0] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const jsSafeTitle = String(displayTitle).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -1626,35 +1646,56 @@ async function showDetails(id, vod_name, sourceCode) {
 
             modalContent.innerHTML = `
                 <div class="modal-detail-layout">
-                    ${coverHtml}
-                    <div class="flex-1 min-w-0">
-                        <div class="detail-grid">
-                            ${info.type ? `<div class="detail-item"><span class="detail-label">类型</span><span class="detail-value">${escapeHtml(info.type)}</span></div>` : ''}
-                            ${info.year ? `<div class="detail-item"><span class="detail-label">年份</span><span class="detail-value">${escapeHtml(info.year)}</span></div>` : ''}
-                            ${info.area ? `<div class="detail-item"><span class="detail-label">地区</span><span class="detail-value">${escapeHtml(info.area)}</span></div>` : ''}
-                            ${info.remarks ? `<div class="detail-item"><span class="detail-label">状态</span><span class="detail-value text-[#fb7185]">${escapeHtml(info.remarks)}</span></div>` : ''}
-                            ${info.director ? `<div class="detail-item"><span class="detail-label">导演</span><span class="detail-value">${escapeHtml(info.director)}</span></div>` : ''}
-                            ${info.actor ? `<div class="detail-item md:col-span-2"><span class="detail-label">主演</span><span class="detail-value">${escapeHtml(info.actor)}</span></div>` : ''}
+                    <div class="modal-detail-top">
+                        ${coverHtml}
+                        <div class="flex-1 min-w-0">
+                            <div class="detail-grid">
+                                ${info.type ? `<div class="detail-item"><span class="detail-label">类型</span><span class="detail-value">${escapeHtml(info.type)}</span></div>` : ''}
+                                ${info.year ? `<div class="detail-item"><span class="detail-label">年份</span><span class="detail-value">${escapeHtml(info.year)}</span></div>` : ''}
+                                ${info.area ? `<div class="detail-item"><span class="detail-label">地区</span><span class="detail-value">${escapeHtml(info.area)}</span></div>` : ''}
+                                ${info.remarks ? `<div class="detail-item"><span class="detail-label">状态</span><span class="detail-value text-[#fb7185]">${escapeHtml(info.remarks)}</span></div>` : ''}
+                                ${info.director ? `<div class="detail-item"><span class="detail-label">导演</span><span class="detail-value">${escapeHtml(info.director)}</span></div>` : ''}
+                                ${info.actor ? `<div class="detail-item md:col-span-2"><span class="detail-label">主演</span><span class="detail-value">${escapeHtml(info.actor)}</span></div>` : ''}
+                            </div>
+                            <div class="hidden sm:block">
+                                ${descriptionText ? `
+                                    <div class="detail-desc">
+                                        <p class="detail-desc-content">${escapeHtml(descriptionText)}</p>
+                                    </div>
+                                ` : ''}
+                                <div class="mt-4 flex flex-wrap items-center gap-2.5">
+                                    <button type="button" onclick="playVideo('${firstEpUrl}','${jsSafeTitle}','${sourceCode}',0,'${id}')" class="btn-primary !py-2 !px-4 !text-xs">
+                                        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"></path></svg>
+                                        <span>立即播放第 1 集</span>
+                                    </button>
+                                    <button type="button" onclick="copyLinks()" class="btn-secondary !py-2 !px-3.5 !text-xs">
+                                        复制全部链接
+                                    </button>
+                                </div>
+                            </div>
                         </div>
+                    </div>
+
+                    <div class="sm:hidden">
                         ${descriptionText ? `
-                            <div class="detail-desc">
+                            <div class="detail-desc !mt-0">
                                 <p class="detail-desc-content">${escapeHtml(descriptionText)}</p>
                             </div>
                         ` : ''}
-                        <div class="mt-4 flex flex-wrap items-center gap-2.5">
-                            <button type="button" onclick="playVideo('${firstEpUrl}','${jsSafeTitle}','${sourceCode}',0,'${id}')" class="btn-primary !py-2 !px-4 !text-xs">
+                        <div class="mt-3 flex items-center gap-2">
+                            <button type="button" onclick="playVideo('${firstEpUrl}','${jsSafeTitle}','${sourceCode}',0,'${id}')" class="btn-primary flex-1 !py-2.5 !px-4 !text-xs">
                                 <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"></path></svg>
                                 <span>立即播放第 1 集</span>
                             </button>
-                            <button type="button" onclick="copyLinks()" class="btn-secondary !py-2 !px-3.5 !text-xs">
-                                复制全部链接
+                            <button type="button" onclick="copyLinks()" class="btn-secondary flex-shrink-0 !py-2.5 !px-3.5 !text-xs">
+                                复制链接
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <div class="flex flex-wrap items-center justify-between mb-3.5 gap-2">
-                    <div class="flex items-center gap-2.5">
+                <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
+                    <div class="flex items-center gap-2">
                         <span class="text-sm font-semibold text-[#f4f4f5]">选集列表</span>
                         <span class="text-xs text-[#71717a]">共 ${data.episodes.length} 集</span>
                     </div>
@@ -1666,7 +1707,7 @@ async function showDetails(id, vod_name, sourceCode) {
                     </button>
                 </div>
 
-                <div id="episodesGrid" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
+                <div id="episodesGrid" class="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
                     ${renderEpisodes(displayTitle, sourceCode, id)}
                 </div>
             `;
@@ -1751,7 +1792,7 @@ function showVideoPlayer(url) {
 
     const videoPlayerFrame = document.createElement('iframe');
     videoPlayerFrame.id = 'VideoPlayerFrame';
-    videoPlayerFrame.className = 'fixed inset-0 w-full h-screen z-50 bg-[#09090b] border-0';
+    videoPlayerFrame.className = 'fixed inset-0 w-full h-screen h-[100dvh] z-50 bg-[#09090b] border-0';
     videoPlayerFrame.src = url;
     document.body.appendChild(videoPlayerFrame);
     videoPlayerFrame.focus();

@@ -40,13 +40,27 @@ async function searchByAPIAndKeyWord(apiId, query, maxPagesOverride) {
             return [];
         }
         
+        const sanitizeSearchItem = (item) => {
+            const cleanFn = typeof cleanMediaText === 'function' ? cleanMediaText : (v => String(v || '').trim());
+            return {
+                ...item,
+                vod_name: cleanFn(item.vod_name || ''),
+                type_name: cleanFn(item.type_name || ''),
+                vod_remarks: cleanFn(item.vod_remarks || ''),
+                vod_year: cleanFn(item.vod_year || ''),
+                vod_area: cleanFn(item.vod_area || ''),
+                vod_actor: cleanFn(item.vod_actor || ''),
+                vod_director: cleanFn(item.vod_director || ''),
+                vod_content: cleanFn(item.vod_content || '', { preserveLineBreaks: true }),
+                vod_blurb: cleanFn(item.vod_blurb || '', { preserveLineBreaks: true }),
+                source_name: apiName,
+                source_code: apiId,
+                api_url: apiId.startsWith('custom_') ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined
+            };
+        };
+
         // 处理第一页结果
-        const results = data.list.map(item => ({
-            ...item,
-            source_name: apiName,
-            source_code: apiId,
-            api_url: apiId.startsWith('custom_') ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined
-        }));
+        const results = data.list.map(sanitizeSearchItem);
         
         // 获取总页数
         const pageCount = data.pagecount || 1;
@@ -86,12 +100,7 @@ async function searchByAPIAndKeyWord(apiId, query, maxPagesOverride) {
                         if (!pageData || !pageData.list || !Array.isArray(pageData.list)) return [];
                         
                         // 处理当前页结果
-                        return pageData.list.map(item => ({
-                            ...item,
-                            source_name: apiName,
-                            source_code: apiId,
-                            api_url: apiId.startsWith('custom_') ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined
-                        }));
+                        return pageData.list.map(sanitizeSearchItem);
                     } catch (error) {
                         console.warn(`API ${apiId} 第${page}页搜索失败:`, error);
                         return [];

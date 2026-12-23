@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="google-adsense-account" content="ca-pub-9442202998573475">
     <title>IIEAO 开源观影</title>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9442202998573475" crossorigin="anonymous"></script>
@@ -25,7 +25,7 @@
 
     <!-- 顶部固定导航栏 -->
     <header class="site-header">
-        <div class="site-container px-4 sm:px-6 lg:px-8 h-16 sm:h-[68px] flex items-center justify-between gap-3">
+        <div class="site-container px-3.5 sm:px-6 lg:px-8 h-14 sm:h-[68px] flex items-center justify-between gap-2.5 sm:gap-3">
             <a href="/" onclick="resetToHome(); return false;" class="brand-mark" aria-label="返回首页">
                 <span class="brand-badge">
                     <img src="image/icon-128.png" alt="IIEAO" class="brand-logo-img">
@@ -185,9 +185,9 @@
     </aside>
 
     <!-- 主内容容器 -->
-    <main class="site-container px-4 sm:px-6 lg:px-8 pt-7 pb-16 flex-1">
+    <main class="site-container px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 pb-12 sm:pb-16 flex-1">
         <!-- 全局搜索栏 -->
-        <section id="searchArea" class="mb-8">
+        <section id="searchArea" class="mb-5 sm:mb-8">
             <div class="max-w-4xl mx-auto">
                 <div class="search-command-bar">
                     <svg class="search-command-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -216,12 +216,12 @@
                 </div>
 
                 <!-- 最近搜索记录 -->
-                <div id="recentSearches" class="mt-3 flex flex-wrap items-center gap-2" aria-label="最近搜索记录"></div>
+                <div id="recentSearches" class="mt-2.5 sm:mt-3 flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0 no-scrollbar" aria-label="最近搜索记录"></div>
             </div>
         </section>
 
         <!-- 首页海报墙视图 -->
-        <section id="posterWallArea" class="space-y-8">
+        <section id="posterWallArea" class="space-y-6 sm:space-y-8">
             <!-- 焦点推荐横幅 -->
             <div id="heroSpotlight" class="hero-spotlight hidden">
                 <div id="heroBackdrop" class="hero-backdrop"></div>
@@ -235,15 +235,15 @@
                         <h1 id="heroTitle" class="hero-title">正在同步片单...</h1>
                         <div id="heroMeta" class="hero-meta-row"></div>
                         <p id="heroDesc" class="hero-desc"></p>
-                        <div class="flex flex-wrap items-center gap-2.5">
-                            <button type="button" id="heroPlayBtn" class="btn-primary">
-                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <div class="hero-actions flex items-center gap-2 sm:gap-2.5">
+                            <button type="button" id="heroPlayBtn" class="btn-primary flex-1 sm:flex-initial">
+                                <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <path d="M8 5.14v14l11-7-11-7z"></path>
                                 </svg>
                                 <span>查看选集与播放</span>
                             </button>
-                            <button type="button" onclick="cycleHeroSpotlight()" class="btn-secondary">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <button type="button" onclick="cycleHeroSpotlight()" class="btn-secondary flex-shrink-0">
+                                <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
                                 </svg>
                                 <span>切换推荐</span>
@@ -265,7 +265,7 @@
                         全部记录
                     </button>
                 </div>
-                <div id="continueWatchingGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+                <div id="continueWatchingGrid" class="continue-watching-strip flex sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-3 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0 no-scrollbar"></div>
             </div>
 
             <!-- 海报墙主区域 -->
@@ -280,11 +280,11 @@
                         <button type="button" class="category-tab" data-category="short" onclick="switchPosterCategory('short')">短剧与纪实</button>
                     </div>
 
-                    <div class="flex items-center justify-between md:justify-end gap-2 flex-shrink-0">
-                        <select id="posterSourceSelect" class="source-select" aria-label="海报墙数据源" onchange="handlePosterSourceChange(this.value)">
+                    <div class="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto flex-shrink-0">
+                        <select id="posterSourceSelect" class="source-select flex-1 md:flex-initial min-w-0" aria-label="海报墙数据源" onchange="handlePosterSourceChange(this.value)">
                             <option value="all">聚合精选片源</option>
                         </select>
-                        <button type="button" onclick="refreshPosterWall()" class="icon-btn !h-[36px]" title="换一批海报">
+                        <button type="button" onclick="refreshPosterWall()" class="icon-btn !h-[38px] sm:!h-[36px] flex-shrink-0" title="换一批海报">
                             <svg id="posterRefreshIcon" class="w-3.5 h-3.5 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
                             </svg>
@@ -294,10 +294,10 @@
                 </div>
 
                 <!-- 海报网格 -->
-                <div id="posterWallGrid" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+                <div id="posterWallGrid" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-5"></div>
 
                 <!-- 加载更多 -->
-                <div id="posterLoadMoreWrap" class="mt-10 text-center hidden">
+                <div id="posterLoadMoreWrap" class="mt-7 sm:mt-10 text-center hidden">
                     <button type="button" id="posterLoadMoreBtn" onclick="loadMorePosters()" class="btn-secondary !px-7 !py-2.5">
                         加载更多影片
                     </button>
@@ -328,7 +328,7 @@
             <div id="searchSourceFilters" class="source-filter-bar mb-5 hidden"></div>
 
             <!-- 搜索结果海报网格 -->
-            <div id="results" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5"></div>
+            <div id="results" class="poster-matrix-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-5"></div>
         </section>
     </main>
 
@@ -352,10 +352,10 @@
     </footer>
 
     <!-- 影视详情与选集模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/80 hidden flex items-center justify-center p-4 z-40">
-        <div class="modal-shell w-full max-w-5xl max-h-[88vh] flex flex-col p-5 sm:p-7">
-            <div class="flex justify-between items-start gap-4 mb-5 flex-none">
-                <h2 id="modalTitle" class="text-lg sm:text-xl font-bold text-[#f4f4f5] break-words leading-snug"></h2>
+    <div id="modal" class="fixed inset-0 bg-black/80 hidden flex items-end sm:items-center justify-center p-0 sm:p-4 z-40">
+        <div class="modal-shell w-full max-w-5xl max-h-[90dvh] sm:max-h-[88vh] flex flex-col p-4 sm:p-7">
+            <div class="flex justify-between items-start gap-3 sm:gap-4 mb-3.5 sm:mb-5 flex-none">
+                <h2 id="modalTitle" class="text-base sm:text-xl font-bold text-[#f4f4f5] break-words leading-snug"></h2>
                 <button type="button" onclick="closeModal()" class="close-btn" aria-label="关闭详情">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
@@ -367,8 +367,8 @@
     </div>
 
     <!-- 密码验证弹窗 -->
-    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[9500]">
-        <div class="modal-shell w-full max-w-md p-6 sm:p-7">
+    <div id="passwordModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-3.5 sm:p-4 z-[9500]">
+        <div class="modal-shell w-full max-w-md p-5 sm:p-7">
             <h2 id="passwordModalTitle" class="text-lg font-bold text-[#f4f4f5] mb-1.5">访问身份验证</h2>
             <p id="passwordModalDesc" class="text-sm text-[#a1a1aa] mb-5">当前站点已启用访问保护，请输入登录识别码继续浏览。</p>
             <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
@@ -381,8 +381,8 @@
     </div>
 
     <!-- 免责声明弹窗 -->
-    <div id="disclaimerModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 z-[60]">
-        <div class="modal-shell w-full max-w-xl max-h-[88vh] overflow-y-auto p-6 sm:p-8">
+    <div id="disclaimerModal" class="fixed inset-0 bg-black/85 backdrop-blur-md hidden items-center justify-center p-3.5 sm:p-4 z-[60]">
+        <div class="modal-shell w-full max-w-xl max-h-[90dvh] sm:max-h-[88vh] overflow-y-auto p-5 sm:p-8">
             <h2 class="text-xl font-bold text-[#f4f4f5] mb-4">开源协议与免责声明</h2>
             <div class="text-sm text-[#a1a1aa] space-y-3 leading-relaxed">
                 <p>欢迎使用 IIEAO 开源观影平台。在继续使用前，请知悉以下条款：</p>

@@ -233,7 +233,8 @@ async function initializePageContent() {
         } catch (e) {}
     }
 
-    currentVideoTitle = title || localStorage.getItem('currentVideoTitle') || '正在加载影片';
+    const rawTitle = title || localStorage.getItem('currentVideoTitle') || '正在加载影片';
+    currentVideoTitle = (typeof cleanMediaText === 'function' ? cleanMediaText(rawTitle) : rawTitle) || '正在加载影片';
     currentEpisodeIndex = index;
 
     // 设置自动连播与广告过滤开关状态
@@ -276,7 +277,9 @@ async function initializePageContent() {
             if (detailData && Array.isArray(detailData.episodes) && detailData.episodes.length > 0) {
                 currentEpisodes = detailData.episodes;
                 if (!title && detailData.videoInfo && detailData.videoInfo.title) {
-                    currentVideoTitle = detailData.videoInfo.title;
+                    currentVideoTitle = typeof cleanMediaText === 'function'
+                        ? cleanMediaText(detailData.videoInfo.title)
+                        : detailData.videoInfo.title;
                 }
                 try {
                     localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes));
@@ -1871,13 +1874,13 @@ function renderResourceInfoBar() {
         <div class="resource-info-bar-left">
             <span class="resource-source-pill">
                 <span class="resource-source-dot"></span>
-                <span>当前线路：${safeName}</span>
+                <span class="truncate">当前线路：${safeName}</span>
             </span>
             <span class="resource-info-bar-videos">共 ${currentEpisodes.length} 集</span>
             <span id="currentSourceSpeedSlot">${speedHtml}</span>
         </div>
         <div class="resource-info-bar-right">
-            <label class="hidden sm:inline-flex items-center gap-2 cursor-pointer select-none" title="当前线路卡死或失效时，自动测速并切换至延迟最低的备用片源">
+            <label class="inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none" title="当前线路卡死或失效时，自动测速并切换至延迟最低的备用片源">
                 <span class="text-xs text-[#a1a1aa]">自动换源</span>
                 <span class="switch">
                     <input type="checkbox" id="autoSwitchToggle" ${autoSwitchEnabled ? 'checked' : ''} onchange="toggleAutoSwitchSource(this.checked)">
@@ -2031,9 +2034,11 @@ async function showSwitchResourceModal() {
 
         const isCurrentSource = String(sourceKey) === String(currentSourceCode) && String(result.vod_id) === String(currentVideoId);
         const sourceName = resourceOptions.find(opt => opt.key === sourceKey)?.name || '未知片源';
-        const safeName = typeof escapeHtml === 'function' ? escapeHtml(result.vod_name || '') : (result.vod_name || '');
+        const cleanedVodName = typeof cleanMediaText === 'function' ? cleanMediaText(result.vod_name || '') : (result.vod_name || '');
+        const cleanedRemarks = typeof cleanMediaText === 'function' ? cleanMediaText(result.vod_remarks || '') : (result.vod_remarks || '');
+        const safeName = typeof escapeHtml === 'function' ? escapeHtml(cleanedVodName) : cleanedVodName;
         const safeSource = typeof escapeHtml === 'function' ? escapeHtml(sourceName) : sourceName;
-        const safeRemarks = typeof escapeHtml === 'function' ? escapeHtml(result.vod_remarks || '') : (result.vod_remarks || '');
+        const safeRemarks = typeof escapeHtml === 'function' ? escapeHtml(cleanedRemarks) : cleanedRemarks;
         const safePic = typeof escapeHtml === 'function' ? escapeHtml(result.vod_pic || '') : (result.vod_pic || '');
         const hasValidPic = typeof result.vod_pic === 'string' && /^https?:\/\//i.test(result.vod_pic);
         const safeVodId = String(result.vod_id || '').replace(/[^\w-]/g, '');
@@ -2061,7 +2066,7 @@ async function showSwitchResourceModal() {
                         </div>
                     `}
                     <div class="poster-scrim"></div>
-                    <span class="poster-badge-top">${safeSource}</span>
+                    <span class="poster-badge-top poster-badge-top-compact">${safeSource}</span>
                     <div class="poster-speed-corner" data-role="speed-slot">
                         ${buildSpeedBadgeHtml({ tier: 'pending' })}
                     </div>
@@ -2085,11 +2090,11 @@ async function showSwitchResourceModal() {
     }
 
     modalContent.innerHTML = `
-        <div id="switchProbeSummaryBar" class="flex flex-wrap items-center justify-between gap-2.5 mb-3.5 px-3.5 py-2.5 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs text-[#a1a1aa]">
-            <span id="switchProbeStatusText">正在实测 ${sortedResults.length} 条线路的流媒体首包延迟，最快线路将自动置顶...</span>
-            <div id="switchFastestActionSlot"></div>
+        <div id="switchProbeSummaryBar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 px-3 sm:px-3.5 py-2.5 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs text-[#a1a1aa]">
+            <span id="switchProbeStatusText" class="leading-relaxed">正在实测 ${sortedResults.length} 条线路的流媒体首包延迟，最快线路将自动置顶...</span>
+            <div id="switchFastestActionSlot" class="w-full sm:w-auto flex-shrink-0"></div>
         </div>
-        <div id="switchSourceGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 py-1">
+        <div id="switchSourceGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-3.5 py-1">
             ${cardsHtml}
         </div>
     `;
@@ -2165,7 +2170,7 @@ async function showSwitchResourceModal() {
         }
         if (actionSlotEl && bestAlt) {
             actionSlotEl.innerHTML = `
-                <button type="button" onclick="switchToResource('${bestAlt.sourceKey}', '${bestAlt.vodId}')" class="btn-primary !py-1.5 !px-3 !text-xs">
+                <button type="button" onclick="switchToResource('${bestAlt.sourceKey}', '${bestAlt.vodId}')" class="btn-primary w-full sm:w-auto !py-2 sm:!py-1.5 !px-3 !text-xs">
                     一键切换最快线路 (${bestAlt.latency}ms)
                 </button>
             `;
@@ -2178,7 +2183,8 @@ function applySourceSwitchInPlace(sourceKey, vodId, detailData, resumePosition =
     const episodes = detailData.episodes;
     const targetIndex = currentEpisodeIndex < episodes.length ? currentEpisodeIndex : 0;
     const targetUrl = episodes[targetIndex];
-    const nextTitle = (detailData.videoInfo && detailData.videoInfo.title) || detailData.vod_name || currentVideoTitle || '未知视频';
+    const rawNextTitle = (detailData.videoInfo && detailData.videoInfo.title) || detailData.vod_name || currentVideoTitle || '未知视频';
+    const nextTitle = (typeof cleanMediaText === 'function' ? cleanMediaText(rawNextTitle) : rawNextTitle) || '未知视频';
 
     currentEpisodes = episodes;
     currentEpisodeIndex = targetIndex;

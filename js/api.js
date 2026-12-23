@@ -1,3 +1,12 @@
+// 文本实体清洗兼容辅助函数
+function sanitizeApiField(value, preserveLineBreaks = false) {
+    if (value === null || value === undefined) return '';
+    if (typeof window.cleanMediaText === 'function') {
+        return window.cleanMediaText(value, { preserveLineBreaks });
+    }
+    return String(value).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+}
+
 // 改进的API请求处理函数
 async function handleApiRequest(url) {
     const customApi = url.searchParams.get('customApi') || '';
@@ -47,8 +56,17 @@ async function handleApiRequest(url) {
                     throw new Error('API返回的数据格式无效');
                 }
                 
-                // 添加源信息到每个结果
+                // 添加源信息并清洗检索结果中的 HTML 标签与实体字符
                 data.list.forEach(item => {
+                    item.vod_name = sanitizeApiField(item.vod_name);
+                    item.type_name = sanitizeApiField(item.type_name);
+                    item.vod_remarks = sanitizeApiField(item.vod_remarks);
+                    item.vod_year = sanitizeApiField(item.vod_year);
+                    item.vod_area = sanitizeApiField(item.vod_area);
+                    item.vod_actor = sanitizeApiField(item.vod_actor);
+                    item.vod_director = sanitizeApiField(item.vod_director);
+                    if (item.vod_content) item.vod_content = sanitizeApiField(item.vod_content, true);
+                    if (item.vod_blurb) item.vod_blurb = sanitizeApiField(item.vod_blurb, true);
                     item.source_name = source === 'custom' ? '自定义源' : API_SITES[source].name;
                     item.source_code = source;
                     // 对于自定义源，添加API URL信息
@@ -183,15 +201,15 @@ async function handleApiRequest(url) {
                     episodes: episodes,
                     detailUrl: detailUrl,
                     videoInfo: {
-                        title: videoDetail.vod_name,
+                        title: sanitizeApiField(videoDetail.vod_name),
                         cover: videoDetail.vod_pic,
-                        desc: videoDetail.vod_content,
-                        type: videoDetail.type_name,
-                        year: videoDetail.vod_year,
-                        area: videoDetail.vod_area,
-                        director: videoDetail.vod_director,
-                        actor: videoDetail.vod_actor,
-                        remarks: videoDetail.vod_remarks,
+                        desc: sanitizeApiField(videoDetail.vod_content || videoDetail.vod_blurb, true),
+                        type: sanitizeApiField(videoDetail.type_name),
+                        year: sanitizeApiField(videoDetail.vod_year),
+                        area: sanitizeApiField(videoDetail.vod_area),
+                        director: sanitizeApiField(videoDetail.vod_director),
+                        actor: sanitizeApiField(videoDetail.vod_actor),
+                        remarks: sanitizeApiField(videoDetail.vod_remarks),
                         // 添加源信息
                         source_name: sourceCode === 'custom' ? '自定义源' : API_SITES[sourceCode].name,
                         source_code: sourceCode
@@ -253,12 +271,12 @@ async function handleCustomApiSpecialDetail(id, customApi) {
             return parenIndex > 0 ? link.substring(0, parenIndex) : link;
         });
         
-        // 提取基本信息
-        const titleMatch = html.match(/<h1[^>]*>([^<]+)<\/h1>/);
-        const titleText = titleMatch ? titleMatch[1].trim() : '';
+        // 提取基本信息并解码 HTML 实体
+        const titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+        const titleText = titleMatch ? sanitizeApiField(titleMatch[1]) : '';
         
-        const descMatch = html.match(/<div[^>]*class=["']sketch["'][^>]*>([\s\S]*?)<\/div>/);
-        const descText = descMatch ? descMatch[1].replace(/<[^>]+>/g, ' ').trim() : '';
+        const descMatch = html.match(/<div[^>]*class=["']sketch["'][^>]*>([\s\S]*?)<\/div>/i);
+        const descText = descMatch ? sanitizeApiField(descMatch[1], true) : '';
         
         return JSON.stringify({
             code: 200,
@@ -327,12 +345,12 @@ async function handleSpecialSourceDetail(id, sourceCode) {
             return parenIndex > 0 ? link.substring(0, parenIndex) : link;
         });
         
-        // 提取可能存在的标题、简介等基本信息
-        const titleMatch = html.match(/<h1[^>]*>([^<]+)<\/h1>/);
-        const titleText = titleMatch ? titleMatch[1].trim() : '';
+        // 提取可能存在的标题、简介等基本信息并解码 HTML 实体
+        const titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+        const titleText = titleMatch ? sanitizeApiField(titleMatch[1]) : '';
         
-        const descMatch = html.match(/<div[^>]*class=["']sketch["'][^>]*>([\s\S]*?)<\/div>/);
-        const descText = descMatch ? descMatch[1].replace(/<[^>]+>/g, ' ').trim() : '';
+        const descMatch = html.match(/<div[^>]*class=["']sketch["'][^>]*>([\s\S]*?)<\/div>/i);
+        const descText = descMatch ? sanitizeApiField(descMatch[1], true) : '';
         
         return JSON.stringify({
             code: 200,

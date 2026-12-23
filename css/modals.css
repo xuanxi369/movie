@@ -20,9 +20,18 @@
     width: 92%;
     max-width: 56rem;
     max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
+}
+
+@media (max-width: 639px) {
+    .modal-content {
+        width: 100%;
+        padding: 1.15rem 1rem calc(1.15rem + env(safe-area-inset-bottom, 0px));
+        border-radius: 16px 16px 0 0;
+    }
 }
 
 .modal-header {

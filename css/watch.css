@@ -10,8 +10,9 @@
 
 body {
     margin: 0;
-    padding: 1.25rem;
+    padding: calc(1.25rem + env(safe-area-inset-top, 0px)) 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -122,4 +123,11 @@ body {
 .redirect-footer a:hover {
     color: #fda4af;
     text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+    .redirect-container {
+        padding: 1.75rem 1.35rem;
+        border-radius: 14px;
+    }
 }

@@ -14,6 +14,143 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+// 常见命名 HTML 实体映射表（纯字典 + Unicode 码位解析，零 DOM 副作用且杜绝 XSS）
+const HTML_NAMED_ENTITIES = {
+    nbsp: ' ',
+    ensp: ' ',
+    emsp: ' ',
+    thinsp: ' ',
+    zwnj: '',
+    zwj: '',
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    ldquo: '“',
+    rdquo: '”',
+    lsquo: '‘',
+    rsquo: '’',
+    sbquo: '‚',
+    bdquo: '„',
+    hellip: '…',
+    mdash: '—',
+    ndash: '–',
+    middot: '·',
+    bull: '•',
+    copy: '©',
+    reg: '®',
+    trade: '™',
+    times: '×',
+    divide: '÷',
+    laquo: '«',
+    raquo: '»',
+    lsaquo: '‹',
+    rsaquo: '›'
+};
+
+// 解码 HTML 实体字符（最多两轮以兼容采集源双重编码如 &amp;nbsp; / &amp;ldquo;）
+function decodeHtmlEntities(input) {
+    if (input === null || input === undefined) return '';
+    let text = String(input);
+    if (!text.includes('&')) return text;
+
+    for (let pass = 0; pass < 2; pass++) {
+        if (!text.includes('&')) break;
+        const prev = text;
+        text = text
+            .replace(/&#x([0-9a-fA-F]{1,6});?/g, (match, hex) => {
+                const code = parseInt(hex, 16);
+                if (!Number.isNaN(code) && code > 0 && code <= 0x10ffff) {
+                    try {
+                        return String.fromCodePoint(code);
+                    } catch (e) {
+                        return match;
+                    }
+                }
+                return match;
+            })
+            .replace(/&#(\d{1,7});?/g, (match, dec) => {
+                const code = parseInt(dec, 10);
+                if (!Number.isNaN(code) && code > 0 && code <= 0x10ffff) {
+                    try {
+                        return String.fromCodePoint(code);
+                    } catch (e) {
+                        return match;
+                    }
+                }
+                return match;
+            })
+            .replace(/&([a-zA-Z]{2,10});?/g, (match, name, offset, fullStr) => {
+                const hasSemi = match.endsWith(';');
+                const key = name.toLowerCase();
+                if (!Object.prototype.hasOwnProperty.call(HTML_NAMED_ENTITIES, key)) {
+                    return match;
+                }
+                // 无分号结尾时仅对常见排版破坏实体（nbsp/quot/amp/lt/gt）且后续非字母数字时解码，防止误伤 URL 参数
+                if (!hasSemi) {
+                    if (!['nbsp', 'ensp', 'emsp', 'quot', 'ldquo', 'rdquo'].includes(key)) {
+                        return match;
+                    }
+                    const nextChar = fullStr[offset + match.length] || '';
+                    if (/[a-zA-Z0-9_=]/.test(nextChar)) {
+                        return match;
+                    }
+                }
+                return HTML_NAMED_ENTITIES[key];
+            });
+
+        if (text === prev) break;
+    }
+
+    return text;
+}
+
+// 清洗影视元数据与简介文本：剥离 HTML 标签、解码实体字符、收敛全角缩进与冗余空白
+function cleanMediaText(raw, options = {}) {
+    if (raw === null || raw === undefined) return '';
+    const { preserveLineBreaks = false } = options;
+
+    let text = String(raw);
+    if (!text) return '';
+
+    // 移除内联脚本与样式块
+    text = text
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '');
+
+    if (preserveLineBreaks) {
+        text = text
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, '\n');
+    } else {
+        text = text.replace(/<br\s*\/?>/gi, ' ');
+    }
+
+    // 剥离剩余 HTML 标签（先剥标签再解实体，防止实体解码出的 < > 被误认为标签）
+    text = text.replace(/<[^>]+>/g, preserveLineBreaks ? '' : ' ');
+
+    // 解码 HTML 实体字符（如 &nbsp;、&ldquo;、&#12288; 等）
+    text = decodeHtmlEntities(text);
+
+    // 清理零宽字符与不间断空格/全角空格缩进，并修复中文页面下英文缩写单引号（如 hasn’t）的全角字距问题
+    text = text
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/([a-zA-Z])[\u2018\u2019]([a-zA-Z])/g, "$1'$2");
+
+    if (preserveLineBreaks) {
+        return text
+            .replace(/\r\n?/g, '\n')
+            .split('\n')
+            .map(line => line.replace(/[\t\f\v \u00A0\u3000]+/g, ' ').trim())
+            .filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+            .join('\n')
+            .trim();
+    }
+
+    return text.replace(/[\s\u00A0\u3000]+/g, ' ').trim();
+}
+
 // 统一海报加载失败回退处理（杜绝外部失效占位图服务）
 function handlePosterImgError(imgEl) {
     if (!imgEl) return;
@@ -35,6 +172,8 @@ function handlePosterImgError(imgEl) {
 }
 
 window.escapeHtml = escapeHtml;
+window.decodeHtmlEntities = decodeHtmlEntities;
+window.cleanMediaText = cleanMediaText;
 window.handlePosterImgError = handlePosterImgError;
 
 // 队列式轻提示 Toast
@@ -177,7 +316,10 @@ function getSearchHistory() {
         if (!Array.isArray(parsed)) return [];
         return parsed.map(item => {
             if (typeof item === 'string') {
-                return { text: item, timestamp: 0 };
+                return { text: cleanMediaText(item), timestamp: 0 };
+            }
+            if (item && item.text) {
+                return { ...item, text: cleanMediaText(item.text) };
             }
             return item;
         }).filter(item => item && item.text);
@@ -188,7 +330,8 @@ function getSearchHistory() {
 
 function saveSearchHistory(query) {
     if (!query || !query.trim()) return;
-    query = query.trim().substring(0, 50).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    query = cleanMediaText(query).substring(0, 50);
+    if (!query) return;
 
     let history = getSearchHistory();
     const now = Date.now();
@@ -394,8 +537,9 @@ function loadViewingHistory() {
     }
 
     historyList.innerHTML = history.map(item => {
-        const safeTitle = escapeHtml(item.title || '未知影片');
-        const safeSource = escapeHtml(formatSourceDisplayName(item.sourceName));
+        const cleanTitle = cleanMediaText(item.title || '未知影片') || '未知影片';
+        const safeTitle = escapeHtml(cleanTitle);
+        const safeSource = escapeHtml(cleanMediaText(formatSourceDisplayName(item.sourceName)));
         const episodeText = item.episodeIndex !== undefined ? `第 ${item.episodeIndex + 1} 集` : '';
 
         let episodeInfoHtml = '';
@@ -424,12 +568,12 @@ function loadViewingHistory() {
 
         const safeURL = encodeURIComponent(item.url || '');
         const jsSafeUrl = String(item.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const jsSafeTitle = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const jsSafeTitle = String(cleanTitle).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
         return `
             <div class="history-item cursor-pointer group" onclick="playFromHistory('${jsSafeUrl}', '${jsSafeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
                 <button type="button" onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')"
-                        class="absolute right-2.5 top-2.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#71717a] hover:text-red-400 p-1 rounded hover:bg-white/[0.06] z-10"
+                        class="absolute right-2.5 top-2.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity text-[#71717a] hover:text-red-400 p-1.5 rounded hover:bg-white/[0.06] z-10"
                         title="移除该记录" aria-label="移除该记录">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
