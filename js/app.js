@@ -1481,6 +1481,52 @@ function hookInput() {
 }
 document.addEventListener('DOMContentLoaded', hookInput);
 
+// 详情弹窗首集流媒体快速测速探测（仅读取前 512 字节验证可用性与延迟）
+async function probeDetailFirstStream(streamUrl, timeoutMs = 4500) {
+    if (!streamUrl || !/^https?:\/\//i.test(streamUrl)) {
+        return { ok: false, tier: 'dead', label: '不可用' };
+    }
+    if (window.location.protocol === 'https:' && streamUrl.startsWith('http://')) {
+        return { ok: false, tier: 'dead', label: '协议受限' };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startAt = performance.now();
+    try {
+        const resp = await fetch(streamUrl, {
+            method: 'GET',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        if (!resp.ok) {
+            clearTimeout(timer);
+            return { ok: false, tier: 'dead', label: `异常 ${resp.status}` };
+        }
+        let sample = '';
+        if (resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader();
+            const { value } = await reader.read();
+            if (value) sample = new TextDecoder('utf-8').decode(value.slice(0, 512));
+            reader.cancel().catch(() => {});
+        } else {
+            sample = (await resp.text()).slice(0, 512);
+        }
+        clearTimeout(timer);
+        const latency = Math.max(1, Math.round(performance.now() - startAt));
+        if (!sample.includes('#EXTM3U')) {
+            return { ok: false, tier: 'dead', label: '非标准流' };
+        }
+        if (latency <= 450) return { ok: true, tier: 'fast', label: `极速 ${latency}ms` };
+        if (latency <= 1200) return { ok: true, tier: 'good', label: `流畅 ${latency}ms` };
+        return { ok: true, tier: 'slow', label: `较慢 ${latency}ms` };
+    } catch (e) {
+        clearTimeout(timer);
+        return { ok: false, tier: 'dead', label: '连接受限' };
+    }
+}
+
 // ========================
 // 详情与选集模态框
 // ========================
@@ -1547,6 +1593,7 @@ async function showDetails(id, vod_name, sourceCode) {
             <div class="flex flex-wrap items-center gap-2.5">
                 <span>${escapeHtml(displayTitle)}</span>
                 ${info.source_name ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[#d4a853]">${escapeHtml(info.source_name)}</span>` : ''}
+                <span id="detailStreamProbeSlot"></span>
             </div>
         `;
 
@@ -1637,6 +1684,24 @@ async function showDetails(id, vod_name, sourceCode) {
         }
 
         modal.classList.remove('hidden');
+
+        // 异步实测首集流媒体响应速度并展示在详情标题栏
+        if (data.episodes && data.episodes.length > 0 && data.episodes[0]) {
+            const probeSlot = document.getElementById('detailStreamProbeSlot');
+            if (probeSlot) {
+                probeSlot.innerHTML = '<span class="speed-badge is-pending"><span class="speed-badge-dot"></span><span>线路测速中...</span></span>';
+            }
+            const targetFirstEp = data.episodes[0];
+            probeDetailFirstStream(targetFirstEp).then(probeRes => {
+                const liveSlot = document.getElementById('detailStreamProbeSlot');
+                if (!liveSlot || currentEpisodes[0] !== targetFirstEp) return;
+                const tierCls = probeRes.tier === 'fast' ? 'is-fast'
+                    : probeRes.tier === 'good' ? 'is-good'
+                    : probeRes.tier === 'slow' ? 'is-slow'
+                    : 'is-dead';
+                liveSlot.innerHTML = `<span class="speed-badge ${tierCls}"><span class="speed-badge-dot"></span><span>${escapeHtml(probeRes.label)}</span></span>`;
+            });
+        }
     } catch (error) {
         showToast('获取详情失败，请稍后重试', 'error');
     } finally {

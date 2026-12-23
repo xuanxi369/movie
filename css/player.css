@@ -207,6 +207,13 @@ body {
     flex: 1;
 }
 
+.resource-info-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-shrink: 0;
+}
+
 .resource-source-pill {
     display: inline-flex;
     align-items: center;

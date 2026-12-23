@@ -92,6 +92,14 @@ let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
 let playerPageInitialized = false; // 防止重复初始化播放器
+let autoSwitchEnabled = localStorage.getItem('autoSwitchSourceEnabled') !== 'false'; // 默认开启故障自动换源
+let isAutoFailingOver = false; // 防止重复触发自动换源
+const triedFailoverSources = new Set(); // 当前集已尝试过的故障源
+let stallWatchdogTimer = null; // 播放卡死巡检定时器
+let loadingSlowHintTimer = null; // 慢加载提示定时器
+let prefetchedEpisodeUrl = ''; // 已静默预热的下一集地址
+const sourceDetailProbeCache = new Map(); // 片源详情与实时测速缓存
+let currentStreamProbeState = null; // 当前线路实时延迟状态
 const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function');
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
 
@@ -317,6 +325,7 @@ async function initializePageContent() {
 
     // 渲染源信息与选集控制台
     renderResourceInfoBar();
+    probeCurrentActiveStream();
     updateEpisodeInfo();
     renderEpisodes();
     updateButtonStates();
@@ -333,24 +342,6 @@ async function initializePageContent() {
             saveCurrentProgress();
         }
     });
-
-    // 视频暂停与进度变化时节流保存
-    const waitForVideo = setInterval(() => {
-        if (art && art.video) {
-            art.video.addEventListener('pause', saveCurrentProgress);
-
-            let lastSave = 0;
-            art.video.addEventListener('timeupdate', function() {
-                const now = Date.now();
-                if (now - lastSave > 5000) {
-                    saveCurrentProgress();
-                    lastSave = now;
-                }
-            });
-
-            clearInterval(waitForVideo);
-        }
-    }, 200);
 }
 
 // 处理键盘快捷键
@@ -469,48 +460,211 @@ function showShortcutHint(text, direction) {
     }, 2000);
 }
 
+// 清理播放器关联的巡检与提示定时器
+function clearPlayerRuntimeTimers() {
+    if (stallWatchdogTimer) {
+        clearInterval(stallWatchdogTimer);
+        stallWatchdogTimer = null;
+    }
+    if (loadingSlowHintTimer) {
+        clearTimeout(loadingSlowHintTimer);
+        loadingSlowHintTimer = null;
+    }
+}
+
+// 启动/重置播放器卡死巡检看门狗与慢加载提示定时器（切集与换源全程生效）
+function startPlayerRuntimeTimers() {
+    clearPlayerRuntimeTimers();
+
+    let lastWatchTime = -1;
+    let stalledSeconds = 0;
+    stallWatchdogTimer = setInterval(() => {
+        if (!art || !art.video) return;
+        const v = art.video;
+        if (v.paused || v.ended || videoHasEnded || isAutoFailingOver || document.hidden) {
+            stalledSeconds = 0;
+            lastWatchTime = v.currentTime;
+            return;
+        }
+
+        const progressed = lastWatchTime >= 0 && Math.abs(v.currentTime - lastWatchTime) >= 0.08;
+        lastWatchTime = v.currentTime;
+
+        if (!progressed && v.readyState < 3) {
+            stalledSeconds += 2;
+            if (stalledSeconds === 6) {
+                tryJumpBufferHole(v);
+                if (currentHls) {
+                    try {
+                        currentHls.startLoad(v.currentTime > 1 ? Math.floor(v.currentTime) : -1);
+                    } catch (e) {}
+                }
+            } else if (stalledSeconds >= 16) {
+                stalledSeconds = 0;
+                handleUnrecoverableStreamError('当前线路持续缓冲超时');
+            }
+        } else {
+            stalledSeconds = 0;
+        }
+    }, 2000);
+
+    loadingSlowHintTimer = setTimeout(function () {
+        if ((art && art.video && art.video.currentTime > 0) || isAutoFailingOver) {
+            return;
+        }
+        const loadingElement = document.getElementById('player-loading');
+        if (loadingElement && loadingElement.style.display !== 'none') {
+            loadingElement.innerHTML = `
+                <div class="loading-spinner"></div>
+                <div class="text-sm text-[#e4e4e7] font-medium">当前线路响应较慢，正在加速建立缓冲...</div>
+                <div class="text-xs text-[#a1a1aa]">若持续无响应，系统将自动为您切换更快片源</div>
+            `;
+        }
+    }, 8000);
+}
+
+// 尝试微跳跨越解码缓冲区微小时间轴空洞，避免画面定格
+function tryJumpBufferHole(video) {
+    if (!video || !video.buffered || video.buffered.length === 0) return false;
+    const cur = video.currentTime || 0;
+    for (let i = 0; i < video.buffered.length; i++) {
+        const start = video.buffered.start(i);
+        const end = video.buffered.end(i);
+        if (start > cur && start - cur <= 4.0 && end > start + 0.2) {
+            video.currentTime = start + 0.05;
+            video.play().catch(() => {});
+            return true;
+        }
+    }
+    return false;
+}
+
+// 下一集 M3U8 静默预解析（距离本集结束 <= 60s 且开启自动连播时预热 DNS/TLS 与索引）
+async function prefetchNextEpisodeIfNeeded() {
+    if (!autoplayEnabled || !art || !art.video) return;
+    const duration = art.video.duration;
+    const currentTime = art.video.currentTime;
+    if (!duration || isNaN(duration) || duration < 60) return;
+
+    const remaining = duration - currentTime;
+    if (remaining > 60 || remaining < 1.5) return;
+
+    const nextIndex = currentEpisodeIndex + 1;
+    if (nextIndex >= currentEpisodes.length) return;
+
+    const nextUrl = currentEpisodes[nextIndex];
+    if (!nextUrl || prefetchedEpisodeUrl === nextUrl) return;
+    prefetchedEpisodeUrl = nextUrl;
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const resp = await fetch(nextUrl, {
+            method: 'GET',
+            mode: 'cors',
+            credentials: 'omit',
+            signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!resp.ok) return;
+        const text = await resp.text();
+        // 若为主索引列表（Master Playlist），继续静默预热首个子清晰度索引以建立边缘节点连接
+        if (text && text.includes('#EXT-X-STREAM-INF')) {
+            const lines = text.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (line && !line.startsWith('#')) {
+                    const subUrl = new URL(line, resp.url || nextUrl).toString();
+                    const subCtrl = new AbortController();
+                    const subTimer = setTimeout(() => subCtrl.abort(), 4000);
+                    fetch(subUrl, { method: 'GET', mode: 'cors', credentials: 'omit', signal: subCtrl.signal })
+                        .then(() => clearTimeout(subTimer))
+                        .catch(() => clearTimeout(subTimer));
+                    break;
+                }
+            }
+        }
+    } catch (e) {
+        // 预热失败静默忽略，不影响当前播放
+    }
+}
+
 // 初始化播放器
-function initPlayer(videoUrl) {
+function initPlayer(videoUrl, resumePositionOverride = null) {
     if (!videoUrl) {
-        return
+        return;
     }
 
-    // 销毁旧实例
+    clearPlayerRuntimeTimers();
+
+    // 清理旧 HLS 与 ArtPlayer 实例
+    if (currentHls && currentHls.destroy) {
+        try {
+            currentHls.destroy();
+        } catch (e) {}
+        currentHls = null;
+    }
     if (art) {
-        art.destroy();
+        try {
+            art.destroy();
+        } catch (e) {}
         art = null;
     }
 
-    // 配置HLS.js选项
+    const errorEl = document.getElementById('error');
+    if (errorEl) errorEl.style.display = 'none';
+    const loadingEl = document.getElementById('player-loading');
+    if (loadingEl) {
+        loadingEl.style.display = 'flex';
+        loadingEl.innerHTML = `
+            <div class="loading-spinner"></div>
+            <div class="text-sm text-[#e4e4e7] font-medium">正在缓冲高清视频流...</div>
+        `;
+    }
+
+    // 高吞吐防卡顿 HLS.js 参数配置
     const hlsConfig = {
         debug: false,
         loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 90,
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
-        maxBufferSize: 30 * 1000 * 1000,
-        maxBufferHole: 0.5,
-        fragLoadingMaxRetry: 6,
-        fragLoadingMaxRetryTimeout: 64000,
-        fragLoadingRetryDelay: 1000,
-        manifestLoadingMaxRetry: 3,
-        manifestLoadingRetryDelay: 1000,
+        // 缩减回看缓存（30s）释放内存，大幅扩容前向预加载缓冲池（60s~180s / 90MB）
+        backBufferLength: 30,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 180,
+        maxBufferSize: 90 * 1000 * 1000,
+        maxBufferHole: 0.8,
+        highBufferWatchdogPeriod: 2,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 8,
+        maxFragLookUpTolerance: 0.25,
+        // 快速超时与高频重试：单分片 10s 无响应即切换重试，避免等空缓冲池
+        manifestLoadingTimeOut: 10000,
+        manifestLoadingMaxRetry: 4,
+        manifestLoadingRetryDelay: 500,
+        manifestLoadingMaxRetryTimeout: 8000,
+        levelLoadingTimeOut: 10000,
         levelLoadingMaxRetry: 4,
-        levelLoadingRetryDelay: 1000,
+        levelLoadingRetryDelay: 500,
+        levelLoadingMaxRetryTimeout: 8000,
+        fragLoadingTimeOut: 10000,
+        fragLoadingMaxRetry: 6,
+        fragLoadingRetryDelay: 500,
+        fragLoadingMaxRetryTimeout: 8000,
+        startFragPrefetch: true,
+        testBandwidth: true,
         startLevel: -1,
-        abrEwmaDefaultEstimate: 500000,
-        abrBandWidthFactor: 0.95,
+        abrEwmaDefaultEstimate: 1200000,
+        abrBandWidthFactor: 0.9,
         abrBandWidthUpFactor: 0.7,
         abrMaxWithRealBitrate: true,
         stretchShortVideoTrack: true,
-        appendErrorMaxRetry: 5,  // 增加尝试次数
+        appendErrorMaxRetry: 6,
         liveSyncDurationCount: 3,
         liveDurationInfinity: false
     };
 
-    // Create new ArtPlayer instance
+    // 创建 ArtPlayer 实例（移除强制 crossOrigin: 'anonymous' 以避免第三方 CDN 无 CORS 头导致黑屏拦截）
     art = new Artplayer({
         container: '#player',
         url: videoUrl,
@@ -523,7 +677,7 @@ function initPlayer(videoUrl) {
         pip: true,
         autoSize: false,
         autoMini: true,
-        screenshot: true,
+        screenshot: false,
         setting: true,
         loop: false,
         flip: false,
@@ -541,135 +695,162 @@ function initPlayer(videoUrl) {
         hotkey: false,
         theme: '#d4a853',
         lang: navigator.language.toLowerCase(),
-        moreVideoAttr: {
-            crossOrigin: 'anonymous',
-        },
         customType: {
             m3u8: function (video, url) {
-                // 清理之前的HLS实例
                 if (currentHls && currentHls.destroy) {
                     try {
                         currentHls.destroy();
-                    } catch (e) {
-                    }
+                    } catch (e) {}
+                    currentHls = null;
                 }
 
-                // 创建新的HLS实例
-                const hls = new Hls(hlsConfig);
-                currentHls = hls;
+                const hideOverlays = () => {
+                    const pLoading = document.getElementById('player-loading');
+                    if (pLoading) pLoading.style.display = 'none';
+                    const pErr = document.getElementById('error');
+                    if (pErr) pErr.style.display = 'none';
+                };
 
-                // 跟踪是否已经显示错误
-                let errorDisplayed = false;
-                // 跟踪是否有错误发生
-                let errorCount = 0;
-                // 跟踪视频是否开始播放
-                let playbackStarted = false;
-                // 跟踪视频是否出现bufferAppendError
-                let bufferAppendErrorCount = 0;
+                video.addEventListener('playing', hideOverlays);
+                video.addEventListener('canplay', hideOverlays);
 
-                // 监听视频播放事件
-                video.addEventListener('playing', function () {
-                    playbackStarted = true;
-                    document.getElementById('player-loading').style.display = 'none';
-                    document.getElementById('error').style.display = 'none';
-                });
+                // 优先使用 HLS.js（支持 MSE 的全平台现代浏览器），不支持 MSE 的 iOS Safari 自动回退原生播放
+                if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                    const hls = new Hls(hlsConfig);
+                    currentHls = hls;
 
-                // 监听视频进度事件
-                video.addEventListener('timeupdate', function () {
-                    if (video.currentTime > 1) {
-                        // 视频进度超过1秒，隐藏错误（如果存在）
-                        document.getElementById('error').style.display = 'none';
+                    let networkRetryCount = 0;
+                    let mediaRecoverCount = 0;
+                    let lastMediaRecoverAt = 0;
+                    let appendErrorCount = 0;
+
+                    hls.loadSource(url);
+                    hls.attachMedia(video);
+
+                    let sourceElement = video.querySelector('source');
+                    if (sourceElement) {
+                        sourceElement.src = url;
+                    } else {
+                        sourceElement = document.createElement('source');
+                        sourceElement.src = url;
+                        video.appendChild(sourceElement);
                     }
-                });
+                    video.disableRemotePlayback = false;
 
-                hls.loadSource(url);
-                hls.attachMedia(video);
-
-                // enable airplay, from https://github.com/video-dev/hls.js/issues/5989
-                // 检查是否已存在source元素，如果存在则更新，不存在则创建
-                let sourceElement = video.querySelector('source');
-                if (sourceElement) {
-                    // 更新现有source元素的URL
-                    sourceElement.src = videoUrl;
-                } else {
-                    // 创建新的source元素
-                    sourceElement = document.createElement('source');
-                    sourceElement.src = videoUrl;
-                    video.appendChild(sourceElement);
-                }
-                video.disableRemotePlayback = false;
-
-                hls.on(Hls.Events.MANIFEST_PARSED, function () {
-                    video.play().catch(e => {
+                    hls.on(Hls.Events.MANIFEST_PARSED, function () {
+                        video.play().catch(() => {});
                     });
-                });
 
-                hls.on(Hls.Events.ERROR, function (event, data) {
-                    // 增加错误计数
-                    errorCount++;
+                    hls.on(Hls.Events.FRAG_LOADED, function () {
+                        networkRetryCount = 0;
+                        appendErrorCount = 0;
+                        hideOverlays();
+                    });
 
-                    // 处理bufferAppendError
-                    if (data.details === 'bufferAppendError') {
-                        bufferAppendErrorCount++;
-                        // 如果视频已经开始播放，则忽略这个错误
-                        if (playbackStarted) {
+                    hls.on(Hls.Events.LEVEL_LOADED, function () {
+                        hideOverlays();
+                    });
+
+                    // 全时段流媒体自愈状态机（播放全程生效，不因已开播而失效）
+                    hls.on(Hls.Events.ERROR, function (event, data) {
+                        if (currentHls !== hls) return;
+
+                        // 非致命错误自愈：微跳跨过缓冲孔洞或热重置解码缓冲
+                        if (!data.fatal) {
+                            if (data.details === 'bufferStalledError' || data.details === 'bufferSeekOverHole') {
+                                tryJumpBufferHole(video);
+                            } else if (data.details === 'bufferAppendError') {
+                                appendErrorCount++;
+                                if (appendErrorCount >= 3) {
+                                    appendErrorCount = 0;
+                                    try {
+                                        hls.recoverMediaError();
+                                    } catch (e) {}
+                                }
+                            }
                             return;
                         }
 
-                        // 如果出现多次bufferAppendError但视频未播放，尝试恢复
-                        if (bufferAppendErrorCount >= 3) {
-                            hls.recoverMediaError();
-                        }
-                    }
+                        // 致命错误全程接管自愈
+                        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                            const statusCode = data.response && data.response.code;
+                            const isHardDead = statusCode === 403 || statusCode === 404 || statusCode === 410;
 
-                    // 如果是致命错误，且视频未播放
-                    if (data.fatal && !playbackStarted) {
-                        // 尝试恢复错误
-                        switch (data.type) {
-                            case Hls.ErrorTypes.NETWORK_ERROR:
-                                hls.startLoad();
-                                break;
-                            case Hls.ErrorTypes.MEDIA_ERROR:
-                                hls.recoverMediaError();
-                                break;
-                            default:
-                                // 仅在多次恢复尝试后显示错误
-                                if (errorCount > 3 && !errorDisplayed) {
-                                    errorDisplayed = true;
-                                    showError('视频加载失败，可能是格式不兼容或源不可用');
+                            if (!isHardDead && networkRetryCount < 4) {
+                                networkRetryCount++;
+                                const backoffMs = Math.min(400 * Math.pow(1.8, networkRetryCount - 1), 3000);
+                                if (networkRetryCount === 2 && typeof showToast === 'function') {
+                                    showToast('网络波动，正在自动重连视频流...', 'info');
                                 }
-                                break;
+                                setTimeout(() => {
+                                    if (currentHls === hls) {
+                                        const resumeAt = video.currentTime > 1 ? Math.floor(video.currentTime) : -1;
+                                        hls.startLoad(resumeAt);
+                                    }
+                                }, backoffMs);
+                            } else {
+                                handleUnrecoverableStreamError(isHardDead ? '当前片源链接已失效或受限' : '当前播放线路连接超时');
+                            }
+                        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                            const now = Date.now();
+                            if (now - lastMediaRecoverAt > 15000) {
+                                mediaRecoverCount = 0;
+                            }
+                            mediaRecoverCount++;
+                            lastMediaRecoverAt = now;
+
+                            if (mediaRecoverCount === 1) {
+                                try {
+                                    hls.recoverMediaError();
+                                    video.play().catch(() => {});
+                                } catch (e) {
+                                    handleUnrecoverableStreamError('当前片源视频流解码失败');
+                                }
+                            } else if (mediaRecoverCount === 2) {
+                                try {
+                                    hls.swapAudioCodec();
+                                    hls.recoverMediaError();
+                                    video.play().catch(() => {});
+                                } catch (e) {
+                                    handleUnrecoverableStreamError('当前片源音视频编码不兼容');
+                                }
+                            } else {
+                                handleUnrecoverableStreamError('当前片源视频流解码异常');
+                            }
+                        } else {
+                            handleUnrecoverableStreamError('视频流无法加载或格式不兼容');
                         }
-                    }
-                });
-
-                // 监听分段加载事件
-                hls.on(Hls.Events.FRAG_LOADED, function () {
-                    document.getElementById('player-loading').style.display = 'none';
-                });
-
-                // 监听级别加载事件
-                hls.on(Hls.Events.LEVEL_LOADED, function () {
-                    document.getElementById('player-loading').style.display = 'none';
-                });
+                    });
+                } else if (video.canPlayType('application/vnd.apple.mpegurl') || video.canPlayType('audio/mpegurl')) {
+                    // iOS Safari 等不支持 MSE 的环境回退原生 HLS 播放
+                    video.src = url;
+                    video.addEventListener('loadedmetadata', function () {
+                        hideOverlays();
+                        video.play().catch(() => {});
+                    }, { once: true });
+                    video.addEventListener('error', function () {
+                        handleUnrecoverableStreamError('当前片源在原生播放器下无法加载');
+                    }, { once: true });
+                } else {
+                    handleUnrecoverableStreamError('当前浏览器环境不支持 HLS 视频流播放');
+                }
             }
         }
     });
 
     // 自动隐藏工具栏的逻辑
     let hideTimer;
-    const HIDE_DELAY = 2000; // 2秒后隐藏
-
-    // 创建鼠标跟踪状态
+    const HIDE_DELAY = 2000;
     let isMouseActive = false;
     let isMouseOverPlayer = false;
 
     function hideControls() {
-        if (isMouseActive || !isMouseOverPlayer) return;
+        if (!art || isMouseActive || !isMouseOverPlayer) return;
         art.controls.classList.add('art-controls-hide');
     }
 
     function showControls() {
+        if (!art) return;
         art.controls.classList.remove('art-controls-hide');
     }
 
@@ -684,78 +865,83 @@ function initPlayer(videoUrl) {
         }, HIDE_DELAY);
     }
 
-    // 监听全屏状态变化
-    art.on('fullscreenWeb:enter', () => {
-        // 添加全局事件监听
-        document.addEventListener('mousemove', resetHideTimer);
-        document.addEventListener('mouseleave', handleMouseLeave);
-        document.addEventListener('mouseenter', handleMouseEnter);
+    const markPlayerEnter = () => { isMouseOverPlayer = true; };
+    const markPlayerLeave = () => { isMouseOverPlayer = false; };
 
-        // 添加播放器区域事件
-        art.player.addEventListener('mouseenter', () => isMouseOverPlayer = true);
-        art.player.addEventListener('mouseleave', () => isMouseOverPlayer = false);
-
-        // 初始状态
-        isMouseOverPlayer = true;
-        resetHideTimer();
-    });
-
-    art.on('fullscreenWeb:exit', () => {
-        // 移除所有事件监听
-        document.removeEventListener('mousemove', resetHideTimer);
-        document.removeEventListener('mouseleave', handleMouseLeave);
-        document.removeEventListener('mouseenter', handleMouseEnter);
-
-        art.player.removeEventListener('mouseenter', () => isMouseOverPlayer = true);
-        art.player.removeEventListener('mouseleave', () => isMouseOverPlayer = false);
-
-        // 清除定时器并显示控件
-        clearTimeout(hideTimer);
-        showControls();
-    });
-
-    // 处理鼠标离开浏览器窗口
     function handleMouseLeave() {
-        // 立即隐藏工具栏
         hideControls();
         clearTimeout(hideTimer);
     }
-    
-    // 处理鼠标返回浏览器窗口
+
     function handleMouseEnter() {
         isMouseActive = true;
         resetHideTimer();
     }
 
-    // 播放器加载完成后初始隐藏工具栏
-    art.on('ready', () => {
-        art.controls.classList.add('art-controls-hide');
+    art.on('fullscreenWeb:enter', () => {
+        document.addEventListener('mousemove', resetHideTimer);
+        document.addEventListener('mouseleave', handleMouseLeave);
+        document.addEventListener('mouseenter', handleMouseEnter);
+        art.player.addEventListener('mouseenter', markPlayerEnter);
+        art.player.addEventListener('mouseleave', markPlayerLeave);
+        isMouseOverPlayer = true;
+        resetHideTimer();
     });
 
-    // 全屏模式处理
-    art.on('fullscreen', function () {
-        if (window.screen.orientation && window.screen.orientation.lock) {
-            window.screen.orientation.lock('landscape')
-                .then(() => {
-                })
-                .catch((error) => {
-                });
+    art.on('fullscreenWeb:exit', () => {
+        document.removeEventListener('mousemove', resetHideTimer);
+        document.removeEventListener('mouseleave', handleMouseLeave);
+        document.removeEventListener('mouseenter', handleMouseEnter);
+        art.player.removeEventListener('mouseenter', markPlayerEnter);
+        art.player.removeEventListener('mouseleave', markPlayerLeave);
+        clearTimeout(hideTimer);
+        showControls();
+    });
+
+    art.on('ready', () => {
+        art.controls.classList.add('art-controls-hide');
+        if (art.video) {
+            art.video.addEventListener('pause', saveCurrentProgress);
+            let lastSave = 0;
+            art.video.addEventListener('timeupdate', function () {
+                const now = Date.now();
+                if (now - lastSave > 5000) {
+                    saveCurrentProgress();
+                    lastSave = now;
+                }
+                prefetchNextEpisodeIfNeeded();
+            });
         }
     });
 
-    art.on('video:loadedmetadata', function() {
-        document.getElementById('player-loading').style.display = 'none';
-        videoHasEnded = false; // 视频加载时重置结束标志
-        // 优先使用URL传递的position参数
-        const urlParams = new URLSearchParams(window.location.search);
-        const savedPosition = parseInt(urlParams.get('position') || '0');
+    art.on('fullscreen', function () {
+        if (window.screen.orientation && window.screen.orientation.lock) {
+            window.screen.orientation.lock('landscape').catch(() => {});
+        }
+    });
 
-        if (savedPosition > 10 && savedPosition < art.duration - 2) {
-            // 如果URL中有有效的播放位置参数，直接使用它
-            art.currentTime = savedPosition;
-            showPositionRestoreHint(savedPosition);
+    let pendingResumeOverride = (typeof resumePositionOverride === 'number' && resumePositionOverride > 2)
+        ? resumePositionOverride
+        : null;
+
+    art.on('video:loadedmetadata', function () {
+        const pLoading = document.getElementById('player-loading');
+        if (pLoading) pLoading.style.display = 'none';
+        videoHasEnded = false;
+
+        const consumedOverride = pendingResumeOverride;
+        pendingResumeOverride = null;
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const paramPos = parseInt(urlParams.get('position') || '0', 10);
+        const targetPosition = (typeof consumedOverride === 'number' && consumedOverride > 2)
+            ? consumedOverride
+            : paramPos;
+
+        if (targetPosition > 2 && art.duration > 0 && targetPosition < art.duration - 2) {
+            art.currentTime = targetPosition;
+            showPositionRestoreHint(targetPosition);
         } else {
-            // 否则尝试从本地存储恢复播放进度
             try {
                 const progressKey = 'videoProgress_' + getVideoId();
                 const progressStr = localStorage.getItem(progressKey);
@@ -771,59 +957,36 @@ function initPlayer(videoUrl) {
                         showPositionRestoreHint(progress.position);
                     }
                 }
-            } catch (e) {
-            }
+            } catch (e) {}
         }
 
-        // 视频加载成功后，在稍微延迟后将其添加到观看历史
         setTimeout(saveToHistory, 3000);
-
-        // 启动定期保存播放进度
         startProgressSaveInterval();
-    })
-
-    // 错误处理
-    art.on('video:error', function (error) {
-        // 如果正在切换视频，忽略错误
-        if (window.isSwitchingVideo) {
-            return;
-        }
-
-        // 隐藏所有加载指示器
-        const loadingElements = document.querySelectorAll('#player-loading, .player-loading-container');
-        loadingElements.forEach(el => {
-            if (el) el.style.display = 'none';
-        });
-
-        showError('视频播放失败: ' + (error.message || '未知错误'));
     });
 
-    // 添加移动端长按三倍速播放功能
+    // 绑定移动端长按三倍速播放
     setupLongPressSpeedControl();
 
-    // 视频播放结束事件
+    // 视频自然播完连播下一集
     art.on('video:ended', function () {
         videoHasEnded = true;
-
         clearVideoProgress();
 
-        // 如果自动播放下一集开启，且确实有下一集
         if (autoplayEnabled && currentEpisodeIndex < currentEpisodes.length - 1) {
-            // 稍长延迟以确保所有事件处理完成
             setTimeout(() => {
-                // 确认不是因为用户拖拽导致的假结束事件
                 playNextEpisode();
-                videoHasEnded = false; // 重置标志
-            }, 1000);
-        } else {
+                videoHasEnded = false;
+            }, 600);
+        } else if (art) {
             art.fullscreen = false;
         }
     });
 
-    // 添加双击全屏支持
+    // 双击切换全屏（只绑定一次，避免每次缓冲恢复重复叠加监听器）
+    let dblClickBound = false;
     art.on('video:playing', () => {
-        // 绑定双击事件到视频容器
-        if (art.video) {
+        if (art && art.video && !dblClickBound) {
+            dblClickBound = true;
             art.video.addEventListener('dblclick', () => {
                 art.fullscreen = !art.fullscreen;
                 art.play();
@@ -831,75 +994,197 @@ function initPlayer(videoUrl) {
         }
     });
 
-    // 10秒后如果仍在加载，但不立即显示错误
-    setTimeout(function () {
-        // 如果视频已经播放开始，则不显示错误
-        if (art && art.video && art.video.currentTime > 0) {
-            return;
-        }
-
-        const loadingElement = document.getElementById('player-loading');
-        if (loadingElement && loadingElement.style.display !== 'none') {
-            loadingElement.innerHTML = `
-                <div class="loading-spinner"></div>
-                <div>视频加载时间较长，请耐心等待...</div>
-                <div style="font-size: 12px; color: #aaa; margin-top: 10px;">如长时间无响应，请尝试其他视频源</div>
-            `;
-        }
-    }, 10000);
+    startPlayerRuntimeTimers();
 }
 
-// 自定义M3U8 Loader用于过滤广告
+// 自定义 M3U8 Loader：精准剔除异源插播广告块，完整保留合法正片的 #EXT-X-DISCONTINUITY 时间轴衔接标记
 class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
     constructor(config) {
         super(config);
         const load = this.load.bind(this);
         this.load = function (context, config, callbacks) {
-            // 拦截manifest和level请求
             if (context.type === 'manifest' || context.type === 'level') {
                 const onSuccess = callbacks.onSuccess;
                 callbacks.onSuccess = function (response, stats, context) {
-                    // 如果是m3u8文件，处理内容以移除广告分段
                     if (response.data && typeof response.data === 'string') {
-                        // 过滤掉广告段 - 实现更精确的广告过滤逻辑
-                        response.data = filterAdsFromM3U8(response.data, true);
+                        response.data = filterAdsFromM3U8(response.data, response.url || context.url);
                     }
                     return onSuccess(response, stats, context);
                 };
             }
-            // 执行原始load方法
             load(context, config, callbacks);
         };
     }
 }
 
-// 过滤可疑的广告内容
-function filterAdsFromM3U8(m3u8Content, strictMode = false) {
-    if (!m3u8Content) return '';
+// 提取分片 URL 的「域名 + 归一化目录」签名，用于区分正片分片流与插播广告流
+function getSegmentStreamSignature(uri, baseUrl) {
+    try {
+        const resolved = new URL(uri, baseUrl || window.location.href);
+        const lastSlash = resolved.pathname.lastIndexOf('/');
+        const dir = lastSlash >= 0 ? resolved.pathname.substring(0, lastSlash) : '';
+        const normalizedDir = dir.replace(/\/\d{1,4}$/, '');
+        return `${resolved.host}${normalizedDir}`;
+    } catch (e) {
+        return uri.split('/').slice(0, -1).join('/');
+    }
+}
 
-    // 按行分割M3U8内容
-    const lines = m3u8Content.split('\n');
-    const filteredLines = [];
+// 智能 M3U8 广告块过滤算法：仅剔除插播广告分片块，严禁盲删正片 #EXT-X-DISCONTINUITY 导致解码时间轴断层
+function filterAdsFromM3U8(m3u8Content, playlistUrl = '') {
+    if (!m3u8Content || typeof m3u8Content !== 'string') return '';
+    // 主清晰度索引表（Master Playlist）不做分片级过滤
+    if (m3u8Content.includes('#EXT-X-STREAM-INF')) return m3u8Content;
+    // 无不连续标记的纯净单段流直接原样返回，零性能损耗
+    if (!m3u8Content.includes('#EXT-X-DISCONTINUITY')) return m3u8Content;
 
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
+    const rawLines = m3u8Content.split(/\r?\n/);
+    const headerLines = [];
+    const blocks = [];
+    let hasEndList = false;
 
-        // 只过滤#EXT-X-DISCONTINUITY标识
-        if (!line.includes('#EXT-X-DISCONTINUITY')) {
-            filteredLines.push(line);
+    let inBody = false;
+    let currentBlock = { segments: [], extraTags: [] };
+    let pendingMeta = [];
+    let pendingDuration = 0;
+
+    for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+
+        if (trimmed === '#EXT-X-ENDLIST') {
+            hasEndList = true;
+            continue;
+        }
+
+        if (!inBody) {
+            if (trimmed === '#EXT-X-DISCONTINUITY') {
+                inBody = true;
+                currentBlock = { segments: [], extraTags: [], hadLeadingDiscontinuity: true };
+                continue;
+            }
+            if (trimmed.startsWith('#EXTINF:')) {
+                inBody = true;
+            } else {
+                headerLines.push(line);
+                continue;
+            }
+        }
+
+        if (trimmed === '#EXT-X-DISCONTINUITY') {
+            if (currentBlock.segments.length > 0 || currentBlock.extraTags.length > 0) {
+                blocks.push(currentBlock);
+            }
+            currentBlock = { segments: [], extraTags: [], hadLeadingDiscontinuity: true };
+            pendingMeta = [];
+            pendingDuration = 0;
+            continue;
+        }
+
+        if (trimmed.startsWith('#EXTINF:')) {
+            const durMatch = trimmed.match(/#EXTINF:([\d.]+)/);
+            pendingDuration = durMatch ? parseFloat(durMatch[1]) || 0 : 0;
+            pendingMeta.push(line);
+        } else if (trimmed.startsWith('#')) {
+            pendingMeta.push(line);
+        } else {
+            currentBlock.segments.push({
+                meta: pendingMeta,
+                uri: line,
+                duration: pendingDuration,
+                sig: getSegmentStreamSignature(trimmed, playlistUrl)
+            });
+            pendingMeta = [];
+            pendingDuration = 0;
         }
     }
 
-    return filteredLines.join('\n');
+    if (currentBlock.segments.length > 0 || currentBlock.extraTags.length > 0) {
+        blocks.push(currentBlock);
+    }
+
+    if (blocks.length <= 1) {
+        return m3u8Content;
+    }
+
+    // 统计全片主导流签名与总时长
+    const sigDurationMap = new Map();
+    let totalDuration = 0;
+    let totalSegments = 0;
+
+    blocks.forEach(block => {
+        block.totalDuration = 0;
+        block.segments.forEach(seg => {
+            block.totalDuration += seg.duration;
+            totalDuration += seg.duration;
+            totalSegments += 1;
+            sigDurationMap.set(seg.sig, (sigDurationMap.get(seg.sig) || 0) + seg.duration);
+        });
+    });
+
+    let dominantSig = '';
+    let dominantDuration = 0;
+    sigDurationMap.forEach((dur, sig) => {
+        if (dur > dominantDuration) {
+            dominantDuration = dur;
+            dominantSig = sig;
+        }
+    });
+
+    const hasClearDominantStream = totalDuration >= 90 && totalSegments >= 10 && (dominantDuration / totalDuration >= 0.65);
+    const explicitAdPattern = /(?:^|[\/_.-])(?:ad|ads|advert|adjump|guanggao)(?:[\/_.-]|$)/i;
+
+    const keptBlocks = blocks.filter(block => {
+        if (block.segments.length === 0) return false;
+        const hasExplicitAdUrl = block.segments.some(seg => explicitAdPattern.test(seg.uri));
+        if (hasExplicitAdUrl && block.totalDuration <= 90) {
+            return false;
+        }
+        if (hasClearDominantStream) {
+            const allForeignSig = block.segments.every(seg => seg.sig !== dominantSig);
+            if (allForeignSig && block.totalDuration <= 45 && block.segments.length <= 15) {
+                return false;
+            }
+        }
+        return true;
+    });
+
+    if (keptBlocks.length === 0) {
+        return m3u8Content;
+    }
+
+    const outputLines = [...headerLines];
+    keptBlocks.forEach((block, idx) => {
+        if (idx > 0) {
+            outputLines.push('#EXT-X-DISCONTINUITY');
+        }
+        block.segments.forEach(seg => {
+            outputLines.push(...seg.meta);
+            outputLines.push(seg.uri);
+        });
+    });
+
+    if (hasEndList) {
+        outputLines.push('#EXT-X-ENDLIST');
+    }
+
+    return outputLines.join('\n');
 }
 
-
-// 显示错误
-function showError(message) {
-    // 在视频已经播放的情况下不显示错误
-    if (art && art.video && art.video.currentTime > 1) {
+// 处理不可恢复流错误：优先自动测速无缝切换备用片源，兜底展示错误面板
+function handleUnrecoverableStreamError(message) {
+    if (window.isSwitchingVideo || isAutoFailingOver) return;
+    if (autoSwitchEnabled) {
+        attemptAutoFailoverSource(message, false);
         return;
     }
+    showError(message);
+}
+
+// 显示错误遮罩
+function showError(message) {
+    clearPlayerRuntimeTimers();
     const loadingEl = document.getElementById('player-loading');
     if (loadingEl) loadingEl.style.display = 'none';
     const errorEl = document.getElementById('error');
@@ -1004,10 +1289,13 @@ function playEpisode(index) {
     // 准备切换剧集的URL
     const url = currentEpisodes[index];
 
-    // 更新当前剧集索引
+    // 更新当前剧集索引并重置单集换源/预热状态
     currentEpisodeIndex = index;
     currentVideoUrl = url;
-    videoHasEnded = false; // 重置视频结束标志
+    videoHasEnded = false;
+    prefetchedEpisodeUrl = '';
+    triedFailoverSources.clear();
+    currentStreamProbeState = null;
 
     clearVideoProgress();
 
@@ -1027,10 +1315,13 @@ function playEpisode(index) {
     if (isWebkit || !art) {
         initPlayer(url);
     } else {
+        startPlayerRuntimeTimers();
         art.switch = url;
     }
 
-    // 更新UI
+    // 更新UI并异步刷新当前集延迟状态
+    renderResourceInfoBar();
+    probeCurrentActiveStream();
     updateEpisodeInfo();
     updateButtonStates();
     renderEpisodes();
@@ -1453,25 +1744,128 @@ function toggleControlsLock() {
     }
 }
 
+// =====================================================
+// 多片源流媒体实时测速、动态优选排序与故障无缝自动换源
+// =====================================================
+
+// 实测单条 M3U8 流真实连通性、CORS/协议兼容性与首包延迟（仅读取前 512 字节即释放连接，极低流量开销）
+async function probeM3u8Stream(streamUrl, timeoutMs = 4500) {
+    if (!streamUrl || !/^https?:\/\//i.test(streamUrl)) {
+        return { ok: false, latency: Infinity, tier: 'dead', label: '不可用' };
+    }
+    if (window.location.protocol === 'https:' && streamUrl.startsWith('http://')) {
+        return { ok: false, latency: Infinity, tier: 'dead', label: '协议受限' };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startAt = performance.now();
+
+    try {
+        const resp = await fetch(streamUrl, {
+            method: 'GET',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal
+        });
+
+        if (!resp.ok) {
+            clearTimeout(timer);
+            return { ok: false, latency: Infinity, tier: 'dead', label: `异常 ${resp.status}` };
+        }
+
+        let sample = '';
+        if (resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader();
+            const { value } = await reader.read();
+            if (value) {
+                sample = new TextDecoder('utf-8').decode(value.slice(0, 512));
+            }
+            reader.cancel().catch(() => {});
+        } else {
+            const fullText = await resp.text();
+            sample = fullText.slice(0, 512);
+        }
+
+        clearTimeout(timer);
+        const latency = Math.max(1, Math.round(performance.now() - startAt));
+
+        if (!sample.includes('#EXTM3U')) {
+            return { ok: false, latency: Infinity, tier: 'dead', label: '非标准流' };
+        }
+
+        if (latency <= 450) {
+            return { ok: true, latency, tier: 'fast', label: `极速 ${latency}ms` };
+        }
+        if (latency <= 1200) {
+            return { ok: true, latency, tier: 'good', label: `流畅 ${latency}ms` };
+        }
+        return { ok: true, latency, tier: 'slow', label: `较慢 ${latency}ms` };
+    } catch (e) {
+        clearTimeout(timer);
+        return { ok: false, latency: Infinity, tier: 'dead', label: '超时/受限' };
+    }
+}
+
+function buildSpeedBadgeHtml(probeState, extraClass = '') {
+    if (!probeState || probeState.tier === 'pending') {
+        return `<span class="speed-badge is-pending ${extraClass}"><span class="speed-badge-dot"></span><span>测速中...</span></span>`;
+    }
+    const tierClass = probeState.tier === 'fast' ? 'is-fast'
+        : probeState.tier === 'good' ? 'is-good'
+        : probeState.tier === 'slow' ? 'is-slow'
+        : 'is-dead';
+    const safeLabel = typeof escapeHtml === 'function' ? escapeHtml(probeState.label) : probeState.label;
+    return `<span class="speed-badge ${tierClass} ${extraClass}"><span class="speed-badge-dot"></span><span>${safeLabel}</span></span>`;
+}
+
+function getSourceDisplayNameByKey(sourceKey) {
+    if (!sourceKey) return '默认线路';
+    if (API_SITES[sourceKey]) return API_SITES[sourceKey].name;
+    if (sourceKey.startsWith('custom_')) {
+        const customList = JSON.parse(localStorage.getItem('customAPIs') || '[]');
+        const customIndex = parseInt(sourceKey.replace('custom_', ''), 10);
+        if (customList[customIndex]) {
+            return customList[customIndex].name || '自定义片源';
+        }
+    }
+    return sourceKey;
+}
+
+function toggleAutoSwitchSource(enabled) {
+    autoSwitchEnabled = Boolean(enabled);
+    try {
+        localStorage.setItem('autoSwitchSourceEnabled', autoSwitchEnabled ? 'true' : 'false');
+    } catch (e) {}
+    if (typeof showToast === 'function') {
+        showToast(autoSwitchEnabled ? '已开启故障自动优选换源' : '已关闭故障自动换源', 'info');
+    }
+}
+
+async function probeCurrentActiveStream() {
+    if (!currentVideoUrl) return;
+    const targetSnapshot = currentVideoUrl;
+    currentStreamProbeState = { tier: 'pending', label: '测速中...' };
+    const slot = document.getElementById('currentSourceSpeedSlot');
+    if (slot) slot.innerHTML = buildSpeedBadgeHtml(currentStreamProbeState);
+
+    const result = await probeM3u8Stream(targetSnapshot, 4500);
+    if (currentVideoUrl !== targetSnapshot) return;
+    currentStreamProbeState = result;
+    const updatedSlot = document.getElementById('currentSourceSpeedSlot');
+    if (updatedSlot) updatedSlot.innerHTML = buildSpeedBadgeHtml(result);
+}
+
 function renderResourceInfoBar() {
     const container = document.getElementById('resourceInfoBarContainer');
     if (!container) return;
 
     const urlParams = new URLSearchParams(window.location.search);
     const currentSource = urlParams.get('source') || '';
-
-    let resourceName = currentSource || '默认线路';
-    if (currentSource && API_SITES[currentSource]) {
-        resourceName = API_SITES[currentSource].name;
-    } else if (currentSource.startsWith('custom_')) {
-        const customList = JSON.parse(localStorage.getItem('customAPIs') || '[]');
-        const customIndex = parseInt(currentSource.replace('custom_', ''), 10);
-        if (customList[customIndex]) {
-            resourceName = customList[customIndex].name || '自定义片源';
-        }
-    }
-
+    const resourceName = getSourceDisplayNameByKey(currentSource);
     const safeName = typeof escapeHtml === 'function' ? escapeHtml(resourceName) : resourceName;
+    const speedHtml = currentStreamProbeState ? buildSpeedBadgeHtml(currentStreamProbeState) : '';
 
     container.innerHTML = `
         <div class="resource-info-bar-left">
@@ -1480,44 +1874,39 @@ function renderResourceInfoBar() {
                 <span>当前线路：${safeName}</span>
             </span>
             <span class="resource-info-bar-videos">共 ${currentEpisodes.length} 集</span>
+            <span id="currentSourceSpeedSlot">${speedHtml}</span>
         </div>
-        <button type="button" class="resource-switch-btn" id="switchResourceBtn" onclick="showSwitchResourceModal()">
-            <span class="resource-switch-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </span>
-            <span>切换片源</span>
-        </button>
+        <div class="resource-info-bar-right">
+            <label class="hidden sm:inline-flex items-center gap-2 cursor-pointer select-none" title="当前线路卡死或失效时，自动测速并切换至延迟最低的备用片源">
+                <span class="text-xs text-[#a1a1aa]">自动换源</span>
+                <span class="switch">
+                    <input type="checkbox" id="autoSwitchToggle" ${autoSwitchEnabled ? 'checked' : ''} onchange="toggleAutoSwitchSource(this.checked)">
+                    <span class="slider"></span>
+                </span>
+            </label>
+            <button type="button" class="resource-switch-btn" id="switchResourceBtn" onclick="showSwitchResourceModal()">
+                <span class="resource-switch-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span>测速换源</span>
+            </button>
+        </div>
     `;
 }
 
-async function showSwitchResourceModal() {
-    if (!isPasswordVerified()) {
-        if (typeof showPasswordModal === 'function') showPasswordModal();
-        return;
-    }
-    const urlParams = new URLSearchParams(window.location.search);
-    const currentSourceCode = urlParams.get('source');
-    const currentVideoId = urlParams.get('id');
-
-    const modal = document.getElementById('modal');
-    const modalTitle = document.getElementById('modalTitle');
-    const modalContent = document.getElementById('modalContent');
-
-    const safeVideoTitle = typeof escapeHtml === 'function' ? escapeHtml(currentVideoTitle) : currentVideoTitle;
-    modalTitle.innerHTML = `<span class="break-words">切换片源 &middot; ${safeVideoTitle}</span>`;
-    modalContent.innerHTML = `
-        <div class="flex flex-col items-center justify-center py-14 text-[#a1a1aa] gap-3">
-            <div class="w-6 h-6 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
-            <span class="text-sm">正在并发检索可用片源...</span>
-        </div>
-    `;
-    modal.classList.remove('hidden');
-
+// 获取候选片源列表（若访客直接打开分享链接尚未初始化本地片源设置，自动回退全部非成人内置片源）
+function getCandidateResourceOptions(ensureFallbackPool = false) {
     const activeSelected = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
     const activeCustom = JSON.parse(localStorage.getItem('customAPIs') || '[]');
-    const candidateKeys = activeSelected.length > 0 ? activeSelected : selectedAPIs;
+    let candidateKeys = activeSelected.length > 0 ? [...activeSelected] : [...selectedAPIs];
+
+    if (candidateKeys.length === 0 || (ensureFallbackPool && candidateKeys.length < 3)) {
+        const builtinKeys = Object.keys(API_SITES).filter(k => !API_SITES[k].adult);
+        const merged = new Set([...candidateKeys, ...builtinKeys]);
+        candidateKeys = Array.from(merged);
+    }
 
     const validCandidateKeys = candidateKeys.filter((curr) => {
         if (typeof curr !== 'string') return false;
@@ -1528,53 +1917,115 @@ async function showSwitchResourceModal() {
         return Boolean(API_SITES[curr]);
     });
 
-    const resourceOptions = validCandidateKeys.map((curr) => {
+    return validCandidateKeys.map((curr) => {
         if (API_SITES[curr]) {
             return { key: curr, name: API_SITES[curr].name };
         }
         const customIndex = parseInt(curr.replace('custom_', ''), 10);
         return { key: curr, name: activeCustom[customIndex]?.name || '自定义片源' };
     });
+}
+
+// 拉取单个候选源详情并实测对应集数的流媒体延迟（带 60 秒内存缓存，避免重复请求）
+async function fetchAndProbeCandidateSource(sourceKey, vodId, targetEpisodeIndex) {
+    const cacheKey = `${sourceKey}_${vodId}_${targetEpisodeIndex}`;
+    const cached = sourceDetailProbeCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < 60000) {
+        return cached;
+    }
+
+    const detailData = await fetchEpisodesBySourceAndId(vodId, sourceKey);
+    if (!detailData || !Array.isArray(detailData.episodes) || detailData.episodes.length === 0) {
+        const deadEntry = {
+            sourceKey,
+            vodId,
+            detailData: null,
+            probeResult: { ok: false, latency: Infinity, tier: 'dead', label: '无有效流' },
+            timestamp: Date.now()
+        };
+        sourceDetailProbeCache.set(cacheKey, deadEntry);
+        return deadEntry;
+    }
+
+    const epIdx = targetEpisodeIndex < detailData.episodes.length ? targetEpisodeIndex : 0;
+    const streamUrl = detailData.episodes[epIdx];
+    const probeResult = await probeM3u8Stream(streamUrl, 4500);
+
+    const entry = {
+        sourceKey,
+        vodId,
+        detailData,
+        probeResult,
+        hasExactEpisode: targetEpisodeIndex < detailData.episodes.length,
+        timestamp: Date.now()
+    };
+    sourceDetailProbeCache.set(cacheKey, entry);
+    return entry;
+}
+
+function normalizeMediaTitle(title) {
+    return String(title || '').replace(/[\s·:：\-—_（）()【】\[\]]+/g, '').toLowerCase();
+}
+
+async function showSwitchResourceModal() {
+    if (!isPasswordVerified()) {
+        if (typeof showPasswordModal === 'function') showPasswordModal();
+        return;
+    }
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentSourceCode = urlParams.get('source') || '';
+    const currentVideoId = urlParams.get('id') || '';
+
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalContent = document.getElementById('modalContent');
+
+    const safeVideoTitle = typeof escapeHtml === 'function' ? escapeHtml(currentVideoTitle) : currentVideoTitle;
+    modalTitle.innerHTML = `<span class="break-words">测速切换片源 &middot; ${safeVideoTitle}</span>`;
+    modalContent.innerHTML = `
+        <div class="flex flex-col items-center justify-center py-14 text-[#a1a1aa] gap-3">
+            <div class="w-6 h-6 border-2 border-[#d4a853] border-t-transparent rounded-full animate-spin"></div>
+            <span class="text-sm">正在并发检索并实测各片源流媒体延迟...</span>
+        </div>
+    `;
+    modal.classList.remove('hidden');
+
+    const resourceOptions = getCandidateResourceOptions(true);
+    const targetNormTitle = normalizeMediaTitle(currentVideoTitle);
 
     const allResults = {};
     await Promise.all(resourceOptions.map(async (opt) => {
-        const queryResult = await searchByAPIAndKeyWord(opt.key, currentVideoTitle);
-        if (!queryResult || queryResult.length === 0) {
-            return;
+        // 换源仅拉取第 1 页精准匹配，大幅降低等待时间
+        const queryResult = await searchByAPIAndKeyWord(opt.key, currentVideoTitle, 1);
+        if (!queryResult || queryResult.length === 0) return;
+
+        let exactMatch = queryResult.find(res => res.vod_name === currentVideoTitle);
+        if (!exactMatch && targetNormTitle) {
+            exactMatch = queryResult.find(res => normalizeMediaTitle(res.vod_name) === targetNormTitle);
         }
-        let result = queryResult[0];
-        queryResult.forEach((res) => {
-            if (res.vod_name === currentVideoTitle) {
-                result = res;
-            }
-        });
-        allResults[opt.key] = result;
+        allResults[opt.key] = exactMatch || queryResult[0];
     }));
 
+    const candidateOrder = resourceOptions.map(o => o.key);
     const sortedResults = Object.entries(allResults).sort(([keyA, resultA], [keyB, resultB]) => {
         const isCurrentA = String(keyA) === String(currentSourceCode) && String(resultA.vod_id) === String(currentVideoId);
         const isCurrentB = String(keyB) === String(currentSourceCode) && String(resultB.vod_id) === String(currentVideoId);
-
         if (isCurrentA && !isCurrentB) return -1;
         if (!isCurrentA && isCurrentB) return 1;
-
-        const indexA = candidateKeys.indexOf(keyA);
-        const indexB = candidateKeys.indexOf(keyB);
-        return indexA - indexB;
+        return candidateOrder.indexOf(keyA) - candidateOrder.indexOf(keyB);
     });
 
     if (sortedResults.length === 0) {
         modalContent.innerHTML = `
             <div class="text-center py-14 text-[#71717a]">
                 <p class="text-sm text-[#e4e4e7] font-medium mb-1">未检索到其他同名片源</p>
-                <p class="text-xs">可返回首页在右上角「片源设置」中勾选更多采集源后再试</p>
+                <p class="text-xs">可返回首页在右上角「片源设置」中启用更多采集源后再试</p>
             </div>
         `;
         return;
     }
 
-    let html = '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 py-2">';
-
+    let cardsHtml = '';
     for (const [sourceKey, result] of sortedResults) {
         if (!result) continue;
 
@@ -1586,9 +2037,13 @@ async function showSwitchResourceModal() {
         const safePic = typeof escapeHtml === 'function' ? escapeHtml(result.vod_pic || '') : (result.vod_pic || '');
         const hasValidPic = typeof result.vod_pic === 'string' && /^https?:\/\//i.test(result.vod_pic);
         const safeVodId = String(result.vod_id || '').replace(/[^\w-]/g, '');
+        const cardDomId = `switch-card-${sourceKey}-${safeVodId}`;
 
-        html += `
-            <article class="poster-card ${isCurrentSource ? 'opacity-85 cursor-default' : ''}"
+        cardsHtml += `
+            <article id="${cardDomId}"
+                     data-current="${isCurrentSource ? '1' : '0'}"
+                     data-latency="999999"
+                     class="poster-card ${isCurrentSource ? 'opacity-90 cursor-default' : ''}"
                      ${!isCurrentSource ? `onclick="switchToResource('${sourceKey}', '${safeVodId}')"` : ''}>
                 <div class="poster-frame ${isCurrentSource ? '!border-[#d4a853]/65' : ''}">
                     ${hasValidPic ? `
@@ -1607,98 +2062,328 @@ async function showSwitchResourceModal() {
                     `}
                     <div class="poster-scrim"></div>
                     <span class="poster-badge-top">${safeSource}</span>
+                    <div class="poster-speed-corner" data-role="speed-slot">
+                        ${buildSpeedBadgeHtml({ tier: 'pending' })}
+                    </div>
                     ${safeRemarks ? `
                         <div class="poster-badge-bottom">
                             <span class="poster-remarks">${safeRemarks}</span>
                         </div>
                     ` : ''}
                     ${isCurrentSource ? `
-                        <div class="absolute inset-0 z-10 bg-black/55 flex items-center justify-center">
+                        <div class="absolute inset-0 z-10 bg-black/55 flex items-center justify-center pointer-events-none">
                             <span class="px-2.5 py-1 rounded-md bg-[#d4a853] text-[#09090b] text-xs font-semibold shadow">当前线路</span>
                         </div>
                     ` : ''}
                 </div>
                 <div class="poster-meta">
                     <h3 class="poster-title">${safeName}</h3>
-                    <p class="poster-sub">${safeSource}</p>
+                    <p class="poster-sub" data-role="sub-meta">${safeSource}</p>
                 </div>
             </article>
         `;
     }
 
-    html += '</div>';
-    modalContent.innerHTML = html;
+    modalContent.innerHTML = `
+        <div id="switchProbeSummaryBar" class="flex flex-wrap items-center justify-between gap-2.5 mb-3.5 px-3.5 py-2.5 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs text-[#a1a1aa]">
+            <span id="switchProbeStatusText">正在实测 ${sortedResults.length} 条线路的流媒体首包延迟，最快线路将自动置顶...</span>
+            <div id="switchFastestActionSlot"></div>
+        </div>
+        <div id="switchSourceGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 py-1">
+            ${cardsHtml}
+        </div>
+    `;
+
+    // 并发探测各候选片源真实 M3U8 延迟并实时按速度重排卡片
+    let finishedCount = 0;
+    let bestAlt = null;
+
+    const reorderSwitchGrid = () => {
+        const grid = document.getElementById('switchSourceGrid');
+        if (!grid) return;
+        const cards = Array.from(grid.children);
+        cards.sort((a, b) => {
+            const curA = a.dataset.current === '1';
+            const curB = b.dataset.current === '1';
+            if (curA && !curB) return -1;
+            if (!curA && curB) return 1;
+            return Number(a.dataset.latency || 999999) - Number(b.dataset.latency || 999999);
+        });
+        cards.forEach(c => grid.appendChild(c));
+    };
+
+    sortedResults.forEach(async ([sourceKey, result]) => {
+        if (!result) return;
+        const safeVodId = String(result.vod_id || '').replace(/[^\w-]/g, '');
+        const isCurrentSource = String(sourceKey) === String(currentSourceCode) && String(result.vod_id) === String(currentVideoId);
+        const sourceName = resourceOptions.find(opt => opt.key === sourceKey)?.name || '未知片源';
+        const cardDomId = `switch-card-${sourceKey}-${safeVodId}`;
+
+        const probed = await fetchAndProbeCandidateSource(sourceKey, safeVodId, currentEpisodeIndex);
+        finishedCount++;
+
+        const cardEl = document.getElementById(cardDomId);
+        if (cardEl) {
+            const speedSlot = cardEl.querySelector('[data-role="speed-slot"]');
+            if (speedSlot) {
+                speedSlot.innerHTML = buildSpeedBadgeHtml(probed.probeResult);
+            }
+            const subMeta = cardEl.querySelector('[data-role="sub-meta"]');
+            if (subMeta && probed.detailData && Array.isArray(probed.detailData.episodes)) {
+                const safeSource = typeof escapeHtml === 'function' ? escapeHtml(sourceName) : sourceName;
+                subMeta.textContent = `${safeSource} · 共 ${probed.detailData.episodes.length} 集`;
+            }
+            cardEl.dataset.latency = probed.probeResult.ok ? String(probed.probeResult.latency) : '9999999';
+            if (!probed.probeResult.ok && !isCurrentSource) {
+                cardEl.classList.add('opacity-60');
+            }
+        }
+
+        if (!isCurrentSource && probed.probeResult.ok) {
+            if (!bestAlt || probed.probeResult.latency < bestAlt.latency) {
+                bestAlt = {
+                    sourceKey,
+                    vodId: safeVodId,
+                    sourceName,
+                    latency: probed.probeResult.latency
+                };
+            }
+        }
+
+        reorderSwitchGrid();
+
+        const statusTextEl = document.getElementById('switchProbeStatusText');
+        const actionSlotEl = document.getElementById('switchFastestActionSlot');
+        if (statusTextEl) {
+            if (finishedCount < sortedResults.length) {
+                statusTextEl.textContent = `已测速 ${finishedCount} / ${sortedResults.length} 条线路...`;
+            } else if (bestAlt) {
+                statusTextEl.innerHTML = `测速完成 &middot; 推荐最快备用源：<strong class="text-[#34d399] font-semibold">${typeof escapeHtml === 'function' ? escapeHtml(bestAlt.sourceName) : bestAlt.sourceName} (${bestAlt.latency}ms)</strong>`;
+            } else {
+                statusTextEl.textContent = '全部候选线路测速完成';
+            }
+        }
+        if (actionSlotEl && bestAlt) {
+            actionSlotEl.innerHTML = `
+                <button type="button" onclick="switchToResource('${bestAlt.sourceKey}', '${bestAlt.vodId}')" class="btn-primary !py-1.5 !px-3 !text-xs">
+                    一键切换最快线路 (${bestAlt.latency}ms)
+                </button>
+            `;
+        }
+    });
 }
 
-// 切换资源的函数
+// 原地无刷新热切换片源（保留全屏/滚动上下文与当前观看秒数）
+function applySourceSwitchInPlace(sourceKey, vodId, detailData, resumePosition = 0, knownProbeState = null) {
+    const episodes = detailData.episodes;
+    const targetIndex = currentEpisodeIndex < episodes.length ? currentEpisodeIndex : 0;
+    const targetUrl = episodes[targetIndex];
+    const nextTitle = (detailData.videoInfo && detailData.videoInfo.title) || detailData.vod_name || currentVideoTitle || '未知视频';
+
+    currentEpisodes = episodes;
+    currentEpisodeIndex = targetIndex;
+    currentVideoTitle = nextTitle;
+    currentVideoUrl = targetUrl;
+    videoHasEnded = false;
+    prefetchedEpisodeUrl = '';
+    currentStreamProbeState = knownProbeState || null;
+
+    // 同步地址栏参数（内置源不暴露裸 m3u8）
+    try {
+        const nextUrlObj = new URL(window.location.href);
+        nextUrlObj.searchParams.set('id', vodId);
+        nextUrlObj.searchParams.set('source', sourceKey);
+        nextUrlObj.searchParams.set('index', String(targetIndex));
+        nextUrlObj.searchParams.set('title', nextTitle);
+        nextUrlObj.searchParams.delete('position');
+        if (vodId && sourceKey && API_SITES[sourceKey]) {
+            nextUrlObj.searchParams.delete('url');
+        } else if (targetUrl) {
+            nextUrlObj.searchParams.set('url', targetUrl);
+        }
+        window.history.replaceState({}, '', nextUrlObj.toString());
+    } catch (e) {}
+
+    try {
+        localStorage.setItem('currentVideoTitle', nextTitle);
+        if (detailData.videoInfo && detailData.videoInfo.cover) {
+            localStorage.setItem('currentVideoCover', detailData.videoInfo.cover);
+        }
+        localStorage.setItem('currentEpisodes', JSON.stringify(episodes));
+        localStorage.setItem('currentEpisodeIndex', String(targetIndex));
+        localStorage.setItem('currentSourceCode', sourceKey);
+        localStorage.setItem('currentPlayingId', String(vodId));
+        localStorage.setItem('currentPlayingSource', String(sourceKey));
+        localStorage.setItem('lastPlayTime', String(Date.now()));
+    } catch (e) {}
+
+    document.title = nextTitle + ' - IIEAO 开源观影';
+    const videoTitleEl = document.getElementById('videoTitle');
+    if (videoTitleEl) videoTitleEl.textContent = nextTitle;
+
+    renderResourceInfoBar();
+    if (!knownProbeState) {
+        probeCurrentActiveStream();
+    }
+    updateEpisodeInfo();
+    renderEpisodes();
+    updateButtonStates();
+
+    initPlayer(targetUrl, resumePosition);
+}
+
+// 手动点击卡片切换片源
 async function switchToResource(sourceKey, vodId) {
-    document.getElementById('modal').classList.add('hidden');
+    const modalEl = document.getElementById('modal');
+    if (modalEl) modalEl.classList.add('hidden');
+
+    const resumePos = (art && art.video && art.video.currentTime > 2) ? Math.floor(art.video.currentTime) : 0;
+    const cacheKey = `${sourceKey}_${vodId}_${currentEpisodeIndex}`;
+    const cached = sourceDetailProbeCache.get(cacheKey);
+
+    if (cached && cached.detailData && Array.isArray(cached.detailData.episodes) && cached.detailData.episodes.length > 0) {
+        triedFailoverSources.clear();
+        applySourceSwitchInPlace(sourceKey, vodId, cached.detailData, resumePos, cached.probeResult);
+        if (typeof showToast === 'function') {
+            showToast(`已切换至「${getSourceDisplayNameByKey(sourceKey)}」`, 'success');
+        }
+        return;
+    }
 
     showLoading();
     try {
-        let apiParams = '';
-
-        if (sourceKey.startsWith('custom_')) {
-            const customIndex = sourceKey.replace('custom_', '');
-            const customApi = getCustomApiInfo(customIndex);
-            if (!customApi) {
-                showToast('自定义片源配置无效', 'error');
-                hideLoading();
-                return;
-            }
-            if (customApi.detail) {
-                apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&customDetail=' + encodeURIComponent(customApi.detail) + '&source=custom';
-            } else {
-                apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&source=custom';
-            }
-        } else {
-            apiParams = '&source=' + sourceKey;
-        }
-
-        const timestamp = new Date().getTime();
-        const response = await fetch(`/api/detail?id=${encodeURIComponent(vodId)}${apiParams}&_t=${timestamp}`);
-        const data = await response.json();
-
-        if (!data.episodes || data.episodes.length === 0) {
+        const detailData = await fetchEpisodesBySourceAndId(vodId, sourceKey);
+        if (!detailData || !detailData.episodes || detailData.episodes.length === 0) {
             showToast('该线路暂未解析到可播放剧集', 'error');
-            hideLoading();
             return;
         }
-
-        const currentIndex = currentEpisodeIndex;
-        let targetIndex = 0;
-        if (currentIndex < data.episodes.length) {
-            targetIndex = currentIndex;
+        triedFailoverSources.clear();
+        applySourceSwitchInPlace(sourceKey, vodId, detailData, resumePos, null);
+        if (typeof showToast === 'function') {
+            showToast(`已切换至「${getSourceDisplayNameByKey(sourceKey)}」`, 'success');
         }
-
-        const targetUrl = data.episodes[targetIndex];
-        const nextTitle = (data.videoInfo && data.videoInfo.title) || data.vod_name || currentVideoTitle || '未知视频';
-        const isBuiltInWithId = Boolean(vodId && sourceKey && API_SITES[sourceKey]);
-        let watchUrl = `player.html?id=${encodeURIComponent(vodId)}&source=${encodeURIComponent(sourceKey)}&index=${targetIndex}&title=${encodeURIComponent(nextTitle)}`;
-        if (!isBuiltInWithId && targetUrl) {
-            watchUrl += `&url=${encodeURIComponent(targetUrl)}`;
-        }
-
-        try {
-            localStorage.setItem('currentVideoTitle', nextTitle);
-            if (data.videoInfo && data.videoInfo.cover) {
-                localStorage.setItem('currentVideoCover', data.videoInfo.cover);
-            }
-            localStorage.setItem('currentEpisodes', JSON.stringify(data.episodes));
-            localStorage.setItem('currentEpisodeIndex', targetIndex);
-            localStorage.setItem('currentSourceCode', sourceKey);
-            localStorage.setItem('currentPlayingId', String(vodId));
-            localStorage.setItem('currentPlayingSource', String(sourceKey));
-            localStorage.setItem('lastPlayTime', Date.now());
-        } catch (e) {
-            console.error('保存播放状态失败:', e);
-        }
-
-        window.location.href = watchUrl;
     } catch (error) {
         console.error('切换资源失败:', error);
         showToast('切换片源失败，请稍后重试', 'error');
     } finally {
         hideLoading();
+    }
+}
+
+// 错误遮罩上的「智能优选最快线路」按钮触发入口
+function triggerManualFastestSwitch() {
+    triedFailoverSources.clear();
+    attemptAutoFailoverSource('正在重新优选线路', true);
+}
+
+// 故障自动换源核心流程：并发搜索同名剧集 -> 实测对应集 M3U8 延迟 -> 无缝切至最低延迟可用源续播
+async function attemptAutoFailoverSource(reason, isManualTrigger = false) {
+    if (isAutoFailingOver) return;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentSourceCode = urlParams.get('source') || '';
+    if (currentSourceCode) {
+        triedFailoverSources.add(currentSourceCode);
+    }
+
+    // 自动模式下单集最多连续切换 3 次，避免全网片源均异常时死循环
+    if (!isManualTrigger && triedFailoverSources.size > 3) {
+        showError(`${reason}，已尝试多条备用线路仍无法连接，请手动选择片源`);
+        return;
+    }
+
+    if (!currentVideoTitle || currentVideoTitle === '未知视频') {
+        showError(reason);
+        return;
+    }
+
+    isAutoFailingOver = true;
+    clearPlayerRuntimeTimers();
+
+    const resumePos = (art && art.video && art.video.currentTime > 2) ? Math.floor(art.video.currentTime) : 0;
+    const errorEl = document.getElementById('error');
+    if (errorEl) errorEl.style.display = 'none';
+    const loadingEl = document.getElementById('player-loading');
+    if (loadingEl) {
+        loadingEl.style.display = 'flex';
+        const safeReason = typeof escapeHtml === 'function' ? escapeHtml(reason) : reason;
+        loadingEl.innerHTML = `
+            <div class="loading-spinner"></div>
+            <div class="text-sm text-[#e4e4e7] font-medium">${safeReason}，正在并发测速优选最快备用片源...</div>
+            <div class="text-xs text-[#a1a1aa]">找到可用低延迟线路后将自动从当前进度续播</div>
+        `;
+    }
+
+    try {
+        const resourceOptions = getCandidateResourceOptions(true).filter(
+            opt => !triedFailoverSources.has(opt.key)
+        );
+
+        if (resourceOptions.length === 0) {
+            isAutoFailingOver = false;
+            showError(`${reason}，暂无更多未尝试的备用片源`);
+            return;
+        }
+
+        const targetNormTitle = normalizeMediaTitle(currentVideoTitle);
+        const matchedCandidates = [];
+
+        await Promise.all(resourceOptions.map(async (opt) => {
+            const queryResult = await searchByAPIAndKeyWord(opt.key, currentVideoTitle, 1);
+            if (!queryResult || queryResult.length === 0) return;
+
+            // 自动换源严格要求片名一致，防止切错其他季节或衍生剧集
+            const exact = queryResult.find(
+                res => res.vod_name === currentVideoTitle || (targetNormTitle && normalizeMediaTitle(res.vod_name) === targetNormTitle)
+            );
+            if (exact && exact.vod_id) {
+                matchedCandidates.push({
+                    sourceKey: opt.key,
+                    sourceName: opt.name,
+                    vodId: String(exact.vod_id).replace(/[^\w-]/g, '')
+                });
+            }
+        }));
+
+        if (matchedCandidates.length === 0) {
+            isAutoFailingOver = false;
+            showError(`${reason}，未检索到其他同名备用片源`);
+            return;
+        }
+
+        const probeResults = await Promise.all(
+            matchedCandidates.map(c => fetchAndProbeCandidateSource(c.sourceKey, c.vodId, currentEpisodeIndex))
+        );
+
+        const healthyList = probeResults
+            .filter(item => item && item.probeResult && item.probeResult.ok && item.hasExactEpisode)
+            .sort((a, b) => a.probeResult.latency - b.probeResult.latency);
+
+        const fallbackAnyEp = healthyList.length > 0
+            ? healthyList
+            : probeResults
+                .filter(item => item && item.probeResult && item.probeResult.ok)
+                .sort((a, b) => a.probeResult.latency - b.probeResult.latency);
+
+        if (fallbackAnyEp.length === 0) {
+            isAutoFailingOver = false;
+            showError(`${reason}，实测其余同名片源当前均不可达`);
+            return;
+        }
+
+        const winner = fallbackAnyEp[0];
+        triedFailoverSources.add(winner.sourceKey);
+        isAutoFailingOver = false;
+
+        applySourceSwitchInPlace(winner.sourceKey, winner.vodId, winner.detailData, resumePos, winner.probeResult);
+
+        if (typeof showToast === 'function') {
+            const winnerName = getSourceDisplayNameByKey(winner.sourceKey);
+            showToast(`已自动切换至最快线路「${winnerName}」(${winner.probeResult.latency}ms)`, 'success');
+        }
+    } catch (err) {
+        console.error('自动优选换源失败:', err);
+        isAutoFailingOver = false;
+        showError(`${reason}，自动换源未成功，请手动选择片源`);
     }
 }

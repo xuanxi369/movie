@@ -135,25 +135,41 @@ async function handleApiRequest(url) {
                 // 获取第一个匹配的视频详情
                 const videoDetail = data.list[0];
                 
-                // 提取播放地址
+                // 提取播放地址（优先选取包含真实 .m3u8 流地址且集数最完整的播放组，规避网页嵌套源导致无法播放）
                 let episodes = [];
                 
                 if (videoDetail.vod_play_url) {
-                    // 分割不同播放源
-                    const playSources = videoDetail.vod_play_url.split('$$$');
-                    
-                    // 提取第一个播放源的集数（通常为主要源）
-                    if (playSources.length > 0) {
-                        const mainSource = playSources[0];
-                        const episodeList = mainSource.split('#');
-                        
-                        // 从每个集数中提取URL
-                        episodes = episodeList.map(ep => {
-                            const parts = ep.split('$');
-                            // 返回URL部分(通常是第二部分，如果有的话)
-                            return parts.length > 1 ? parts[1] : '';
-                        }).filter(url => url && (url.startsWith('http://') || url.startsWith('https://')));
-                    }
+                    const playSources = String(videoDetail.vod_play_url).split('$$$');
+                    const playFroms = String(videoDetail.vod_play_from || '').split('$$$');
+
+                    let bestGroup = [];
+                    let bestScore = -1;
+
+                    playSources.forEach((groupStr, idx) => {
+                        if (!groupStr) return;
+                        const fromTag = (playFroms[idx] || '').toLowerCase();
+                        const parsedUrls = groupStr
+                            .split('#')
+                            .map(ep => {
+                                const parts = ep.split('$');
+                                return (parts.length > 1 ? parts[parts.length - 1] : parts[0]).trim();
+                            })
+                            .filter(u => u && (u.startsWith('http://') || u.startsWith('https://')));
+
+                        if (parsedUrls.length === 0) return;
+
+                        const m3u8Urls = parsedUrls.filter(u => /\.m3u8(?:$|[?#&])/i.test(u));
+                        const hasRealM3u8 = m3u8Urls.length > 0;
+                        const isM3u8Tagged = fromTag.includes('m3u8');
+                        const score = (hasRealM3u8 ? 100000 : (isM3u8Tagged ? 50000 : 0)) + m3u8Urls.length * 10 + parsedUrls.length;
+
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestGroup = hasRealM3u8 ? m3u8Urls : parsedUrls;
+                        }
+                    });
+
+                    episodes = bestGroup;
                 }
                 
                 // 如果没有找到播放地址，尝试使用正则表达式查找m3u8链接

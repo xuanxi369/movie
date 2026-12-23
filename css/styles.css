@@ -990,3 +990,70 @@ body.auth-locked > aside {
 .custom-title-scroll::-webkit-scrollbar {
     display: none;
 }
+
+/* 线路实时测速徽章（首页详情与播放页换源共用） */
+.speed-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.16rem 0.52rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(15, 15, 19, 0.78);
+    color: #a1a1aa;
+    white-space: nowrap;
+}
+
+.speed-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: currentColor;
+    flex-shrink: 0;
+}
+
+.speed-badge.is-pending {
+    color: #a1a1aa;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.speed-badge.is-pending .speed-badge-dot {
+    animation: shimmerPulse 1s ease-in-out infinite;
+}
+
+.speed-badge.is-fast {
+    color: #34d399;
+    background: rgba(6, 78, 59, 0.68);
+    border-color: rgba(52, 211, 153, 0.38);
+}
+
+.speed-badge.is-good {
+    color: #f3d48b;
+    background: rgba(69, 49, 16, 0.72);
+    border-color: rgba(212, 168, 83, 0.42);
+}
+
+.speed-badge.is-slow {
+    color: #fb923c;
+    background: rgba(76, 29, 12, 0.72);
+    border-color: rgba(251, 146, 60, 0.38);
+}
+
+.speed-badge.is-dead {
+    color: #f87171;
+    background: rgba(69, 16, 16, 0.72);
+    border-color: rgba(248, 113, 113, 0.35);
+}
+
+.poster-speed-corner {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+}
