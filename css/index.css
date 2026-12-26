@@ -96,6 +96,18 @@
     box-shadow: var(--shadow-md);
 }
 
+.hero-spotlight:not(.hidden) {
+    animation: hero-arrive 620ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.hero-spotlight:not(.hidden) .hero-content > * {
+    animation: hero-content-arrive 680ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.hero-spotlight:not(.hidden) .hero-content > :last-child {
+    animation-delay: 90ms;
+}
+
 .hero-backdrop {
     position: absolute;
     inset: -24px;
@@ -276,6 +288,10 @@
     color: var(--text-inverted);
     background: var(--text-primary);
     font-weight: 600;
+}
+
+.category-tab:active {
+    transform: scale(0.96);
 }
 
 /* 片源下拉选择器 */
