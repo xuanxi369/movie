@@ -1411,6 +1411,7 @@ function resetSearchArea() {
 
     const posterWallArea = document.getElementById('posterWallArea');
     if (posterWallArea) posterWallArea.classList.remove('hidden');
+    document.body.classList.remove('is-searching');
 
     lastSearchResults = [];
     activeSearchSourceFilter = 'all';
@@ -1483,6 +1484,7 @@ async function search() {
         // 切换至搜索结果视图
         const posterWallArea = document.getElementById('posterWallArea');
         if (posterWallArea) posterWallArea.classList.add('hidden');
+        document.body.classList.add('is-searching');
 
         const resultsArea = document.getElementById('resultsArea');
         if (resultsArea) resultsArea.classList.remove('hidden');

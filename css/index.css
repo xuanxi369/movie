@@ -7,14 +7,25 @@
 
 .site-backdrop {
     position: absolute;
-    inset: 0 0 auto;
-    height: clamp(410px, 43vw, 610px);
-    z-index: -1;
+    inset: 68px 0 auto;
+    height: min(980px, 92vh);
+    z-index: 0;
     overflow: hidden;
     pointer-events: none;
-    --fade: linear-gradient(180deg, #000 10%, rgba(0, 0, 0, 0.76) 50%, transparent 100%);
+    --fade: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.86) 48%, rgba(0, 0, 0, 0.24) 78%, transparent 100%);
     -webkit-mask-image: var(--fade);
     mask-image: var(--fade);
+}
+
+.home-page > header,
+.home-page > main,
+.home-page > footer {
+    position: relative;
+    z-index: 1;
+}
+
+.home-page.is-searching .site-backdrop {
+    visibility: hidden;
 }
 
 .site-backdrop-wall {
@@ -69,7 +80,8 @@
 
 @media (max-width: 639px) {
     .site-backdrop {
-        height: 365px;
+        inset-block-start: 56px;
+        height: min(820px, 88vh);
     }
 
     .site-backdrop-wall {

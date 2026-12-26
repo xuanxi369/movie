@@ -102,7 +102,7 @@ app.get(['/', '/index', '/index.html', '/player', '/player.html', '/watch', '/wa
   }
 });
 
-app.get('/s=:keyword', async (req, res) => {
+app.get(/^\/s=(.*)$/, async (req, res) => {
   try {
     const filePath = path.join(__dirname, 'index.html');
     const content = await renderPage(filePath, config.password);
