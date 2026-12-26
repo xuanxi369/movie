@@ -546,8 +546,9 @@ function renderSiteBackdrop(grid) {
     }
 
     const signature = JSON.stringify([columnCount, ...covers.keys()]);
+    const repeatCount = 4;
     if (backdrop.firstElementChild?.dataset.posters === signature &&
-        backdrop.querySelectorAll('.is-loaded').length === covers.size) return;
+        backdrop.querySelectorAll('.is-loaded').length === covers.size * repeatCount) return;
 
     const wall = document.createElement('div');
     wall.className = 'site-backdrop-wall';
@@ -560,7 +561,9 @@ function renderSiteBackdrop(grid) {
     });
 
     backdrop.replaceChildren(wall);
-    [...covers.values()].forEach((img, index) => {
+    const posterImages = [...covers.values()];
+    for (let repeat = 0; repeat < repeatCount; repeat += 1) {
+      posterImages.forEach((img, index) => {
         const tile = document.createElement('canvas');
         tile.width = 160;
         tile.height = 240;
@@ -578,7 +581,8 @@ function renderSiteBackdrop(grid) {
         };
         if (img.complete) draw();
         else img.addEventListener('load', draw, { once: true });
-    });
+      });
+    }
 }
 
 function updateHeroSpotlightCandidates() {
