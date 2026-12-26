@@ -198,13 +198,22 @@
 
 /* 首页精选焦点横幅 (Hero Spotlight) */
 .hero-spotlight {
+    /* 推荐卡片背景不透明度：1 保持原样，0 完全透明。 */
+    --hero-background-opacity: 1;
     position: relative;
     border-radius: var(--radius-xl);
     overflow: hidden;
-    background-color: var(--surface-1);
     border: 1px solid var(--border-subtle);
     min-height: 268px;
     box-shadow: var(--shadow-md);
+}
+
+.hero-background {
+    position: absolute;
+    inset: 0;
+    background-color: var(--surface-1);
+    opacity: var(--hero-background-opacity);
+    pointer-events: none;
 }
 
 .hero-spotlight:not(.hidden) {
