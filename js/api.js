@@ -56,8 +56,9 @@ async function handleApiRequest(url) {
                     throw new Error('API返回的数据格式无效');
                 }
                 
+                const matches = filterSearchMatches(data.list, searchQuery);
                 // 添加源信息并清洗检索结果中的 HTML 标签与实体字符
-                data.list.forEach(item => {
+                matches.forEach(item => {
                     item.vod_name = sanitizeApiField(item.vod_name);
                     item.type_name = sanitizeApiField(item.type_name);
                     item.vod_remarks = sanitizeApiField(item.vod_remarks);
@@ -77,7 +78,7 @@ async function handleApiRequest(url) {
                 
                 return JSON.stringify({
                     code: 200,
-                    list: data.list || [],
+                    list: matches,
                 });
             } catch (fetchError) {
                 clearTimeout(timeoutId);

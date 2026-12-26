@@ -1,44 +1,26 @@
+function normalizeSearchText(value) {
+    return String(value ?? '').normalize('NFKC').toLowerCase()
+        .replace(/[\s\u200B-\u200D\uFEFF·・:：\-–—_()【】\[\]《》]+/g, '');
+}
+
+function filterSearchMatches(items, query) {
+    const keyword = normalizeSearchText(query);
+    if (!keyword) return [];
+
+    const clean = typeof cleanMediaText === 'function' ? cleanMediaText : value => value;
+    return items.filter(item => item && [
+        item.vod_name, item.vod_sub, item.vod_en, item.vod_actor, item.vod_director
+    ].some(value => normalizeSearchText(clean(value)).includes(keyword)));
+}
+
 async function searchByAPIAndKeyWord(apiId, query, maxPagesOverride) {
     try {
-        let apiUrl, apiName, apiBaseUrl;
-        
-        // 处理自定义API
-        if (apiId.startsWith('custom_')) {
-            const customIndex = apiId.replace('custom_', '');
-            const customApi = getCustomApiInfo(customIndex);
-            if (!customApi) return [];
-            
-            apiBaseUrl = customApi.url;
-            apiUrl = apiBaseUrl + API_CONFIG.search.path + encodeURIComponent(query);
-            apiName = customApi.name;
-        } else {
-            // 内置API
-            if (!API_SITES[apiId]) return [];
-            apiBaseUrl = API_SITES[apiId].api;
-            apiUrl = apiBaseUrl + API_CONFIG.search.path + encodeURIComponent(query);
-            apiName = API_SITES[apiId].name;
-        }
-        
-        // 添加超时处理
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
-        
-        const response = await fetch(PROXY_URL + encodeURIComponent(apiUrl), {
-            headers: API_CONFIG.search.headers,
-            signal: controller.signal
-        });
-        
-        clearTimeout(timeoutId);
-        
-        if (!response.ok) {
-            return [];
-        }
-        
-        const data = await response.json();
-        
-        if (!data || !data.list || !Array.isArray(data.list) || data.list.length === 0) {
-            return [];
-        }
+        if (!normalizeSearchText(query)) return [];
+
+        const isCustom = apiId.startsWith('custom_');
+        const source = isCustom ? getCustomApiInfo(apiId.slice(7)) : API_SITES[apiId];
+        const apiBaseUrl = isCustom ? source?.url : source?.api;
+        if (!apiBaseUrl) return [];
         
         const sanitizeSearchItem = (item) => {
             const cleanFn = typeof cleanMediaText === 'function' ? cleanMediaText : (v => String(v || '').trim());
@@ -53,75 +35,54 @@ async function searchByAPIAndKeyWord(apiId, query, maxPagesOverride) {
                 vod_director: cleanFn(item.vod_director || ''),
                 vod_content: cleanFn(item.vod_content || '', { preserveLineBreaks: true }),
                 vod_blurb: cleanFn(item.vod_blurb || '', { preserveLineBreaks: true }),
-                source_name: apiName,
+                source_name: source.name,
                 source_code: apiId,
-                api_url: apiId.startsWith('custom_') ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined
+                api_url: isCustom ? apiBaseUrl : undefined
             };
         };
 
-        // 处理第一页结果
-        const results = data.list.map(sanitizeSearchItem);
-        
-        // 获取总页数
-        const pageCount = data.pagecount || 1;
+        const encodedQuery = encodeURIComponent(query);
+        const fetchPage = async (page) => {
+            const path = page === 1
+                ? API_CONFIG.search.path + encodedQuery
+                : API_CONFIG.search.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+            try {
+                const response = await fetch(PROXY_URL + encodeURIComponent(apiBaseUrl + path), {
+                    headers: API_CONFIG.search.headers,
+                    signal: controller.signal
+                });
+                if (!response.ok) return null;
+                const data = await response.json();
+                if (!Array.isArray(data?.list)) return null;
+                return {
+                    pageCount: Number(data.pagecount) || 1,
+                    // 片源可能忽略 wd 并返回最新影片，每页均须验证关键词。
+                    items: filterSearchMatches(data.list, query).map(sanitizeSearchItem)
+                };
+            } catch (error) {
+                console.warn(`API ${apiId} 第${page}页搜索失败:`, error);
+                return null;
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        };
+
+        const firstPage = await fetchPage(1);
+        if (!firstPage) return [];
+
         const maxPagesLimit = (typeof maxPagesOverride === 'number' && maxPagesOverride >= 1)
             ? maxPagesOverride
             : API_CONFIG.search.maxPages;
-        // 确定需要获取的额外页数 (最多获取maxPagesLimit页)
-        const pagesToFetch = Math.min(pageCount - 1, maxPagesLimit - 1);
-        
-        // 如果有额外页数，获取更多页的结果
-        if (pagesToFetch > 0) {
-            const additionalPagePromises = [];
-            
-            for (let page = 2; page <= pagesToFetch + 1; page++) {
-                // 构建分页URL
-                const pageUrl = apiBaseUrl + API_CONFIG.search.pagePath
-                    .replace('{query}', encodeURIComponent(query))
-                    .replace('{page}', page);
-                
-                // 创建获取额外页的Promise
-                const pagePromise = (async () => {
-                    try {
-                        const pageController = new AbortController();
-                        const pageTimeoutId = setTimeout(() => pageController.abort(), 8000);
-                        
-                        const pageResponse = await fetch(PROXY_URL + encodeURIComponent(pageUrl), {
-                            headers: API_CONFIG.search.headers,
-                            signal: pageController.signal
-                        });
-                        
-                        clearTimeout(pageTimeoutId);
-                        
-                        if (!pageResponse.ok) return [];
-                        
-                        const pageData = await pageResponse.json();
-                        
-                        if (!pageData || !pageData.list || !Array.isArray(pageData.list)) return [];
-                        
-                        // 处理当前页结果
-                        return pageData.list.map(sanitizeSearchItem);
-                    } catch (error) {
-                        console.warn(`API ${apiId} 第${page}页搜索失败:`, error);
-                        return [];
-                    }
-                })();
-                
-                additionalPagePromises.push(pagePromise);
-            }
-            
-            // 等待所有额外页的结果
-            const additionalResults = await Promise.all(additionalPagePromises);
-            
-            // 合并所有页的结果
-            additionalResults.forEach(pageResults => {
-                if (pageResults.length > 0) {
-                    results.push(...pageResults);
-                }
-            });
+        const pages = [firstPage];
+        const requests = [];
+        const lastPage = Math.min(firstPage.pageCount, maxPagesLimit);
+        for (let page = 2; page <= lastPage; page++) {
+            requests.push(fetchPage(page));
         }
-        
-        return results;
+        pages.push(...await Promise.all(requests));
+        return pages.flatMap(page => page?.items ?? []);
     } catch (error) {
         console.warn(`API ${apiId} 搜索失败:`, error);
         return [];
