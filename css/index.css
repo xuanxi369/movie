@@ -49,9 +49,10 @@
 .site-backdrop-column:nth-child(1) { --offset: -15%; --angle: -2deg; }
 .site-backdrop-column:nth-child(2) { --offset: -4%; --angle: 1deg; }
 .site-backdrop-column:nth-child(3) { --offset: -23%; }
-.site-backdrop-column:nth-child(4) { --offset: 10%; --angle: -1deg; }
+/* 下移量随视口缩放，避免整列海报越高，顶部露出的底色越多。 */
+.site-backdrop-column:nth-child(4) { --offset: min(4vh, 48px); --angle: -1deg; }
 .site-backdrop-column:nth-child(5) { --offset: -9%; --angle: 2deg; }
-.site-backdrop-column:nth-child(6) { --offset: 8%; }
+.site-backdrop-column:nth-child(6) { --offset: min(3vh, 36px); }
 
 .site-backdrop-poster {
     display: block;
@@ -199,7 +200,7 @@
 /* 首页精选焦点横幅 (Hero Spotlight) */
 .hero-spotlight {
     /* 推荐卡片背景不透明度：1 保持原样，0 完全透明。 */
-    --hero-background-opacity: 1;
+    --hero-background-opacity: 0.7;
     position: relative;
     border-radius: var(--radius-xl);
     overflow: hidden;
