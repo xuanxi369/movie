@@ -2057,6 +2057,7 @@ async function showSwitchResourceModal() {
                              data-title="${safeName}"
                              referrerpolicy="no-referrer"
                              loading="lazy"
+                             decoding="async"
                              class="poster-img"
                              onerror="handlePosterImgError(this)">
                     ` : `

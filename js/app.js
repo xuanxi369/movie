@@ -10,6 +10,7 @@ let episodesReversed = false;
 
 // 影片元数据缓存（让特殊源详情弹窗也能展示高清海报与分类年份）
 const videoMetaCache = new Map();
+const preconnectedPosterOrigins = new Set();
 
 // 搜索结果缓存（用于按片源即时筛选）
 let lastSearchResults = [];
@@ -225,17 +226,50 @@ function syncPosterSourceOptions() {
 }
 
 function classifyVodCategory(typeName = '', vodName = '') {
-    const text = `${typeName} ${vodName}`.toLowerCase();
-    if (/动漫|动画|番剧|国漫|日漫/.test(text)) return 'anime';
-    if (/综艺|真人秀|脱口秀|晚会|选秀|演唱会/.test(text)) return 'variety';
-    if (/短剧|爽文|微剧|纪录|纪实|纪录片|体育|解说|预告/.test(text)) return 'short';
-    if (/剧|国产|港台|欧美|韩剧|日剧|泰剧|海外|美剧|港剧|台剧|连续|电视/.test(typeName) && !/电影|片$/.test(typeName)) {
+    const type = String(typeName).toLowerCase();
+    const title = String(vodName).toLowerCase();
+
+    // 采集站可能返回赛事、球赛等分类名，先单独识别，避免被默认当成电影。
+    if (/体育|球赛|赛事|足球|篮球|网球|联赛|比赛|运动/.test(type)) return 'short';
+    if (/动漫|动画|番剧|国漫|日漫/.test(type)) return 'anime';
+    if (/综艺|真人秀|脱口秀|晚会|选秀|演唱会/.test(type)) return 'variety';
+    if (/短剧|爽文|微剧|纪录|纪实|纪录片|体育|解说|预告/.test(type)) return 'short';
+    if (/剧|国产|港台|欧美|韩剧|日剧|泰剧|海外|美剧|港剧|台剧|连续|电视/.test(type) && !/电影|片$/.test(type)) {
         return 'tv';
     }
-    if (/片|电影|院线|动作|喜剧|爱情|科幻|恐怖|剧情|战争|悬疑|犯罪|奇幻|冒险|惊悚|灾难/.test(typeName)) {
+    if (/片|电影|院线|动作|喜剧|爱情|科幻|恐怖|剧情|战争|悬疑|犯罪|奇幻|冒险|惊悚|灾难/.test(type)) {
         return 'movie';
     }
-    return 'movie';
+
+    // 部分源的 type_name 为空或不规范时，再用标题中的明确类型词判断。
+    if (/动漫|动画|番剧|国漫|日漫/.test(title)) return 'anime';
+    if (/综艺|真人秀|脱口秀|晚会|选秀|演唱会/.test(title)) return 'variety';
+    if (/短剧|纪录|纪实|体育|足球|篮球|球赛|赛事|联赛/.test(title)) return 'short';
+    if (/剧|连续剧|电视剧/.test(title)) return 'tv';
+    if (/电影|动作片|喜剧片|爱情片|科幻片|恐怖片|剧情片|战争片|悬疑片/.test(title)) return 'movie';
+    return 'other';
+}
+
+// 海报来自多个外部片源，提前建立少量连接，减少图片首次请求的 DNS/TLS 等待。
+function preconnectPosterOrigins(items) {
+    if (!Array.isArray(items)) return;
+    const origins = new Set();
+    for (const item of items) {
+        try {
+            if (item && item.vod_pic) origins.add(new URL(item.vod_pic).origin);
+        } catch (e) {}
+        if (origins.size >= 6) break;
+    }
+
+    for (const origin of origins) {
+        if (preconnectedPosterOrigins.has(origin)) continue;
+        preconnectedPosterOrigins.add(origin);
+        const link = document.createElement('link');
+        link.rel = 'preconnect';
+        link.href = origin;
+        link.crossOrigin = 'anonymous';
+        document.head.appendChild(link);
+    }
 }
 
 function normalizeVodTitleKey(name = '') {
@@ -276,6 +310,8 @@ async function fetchVodFeedFromSource(apiId, page = 1) {
 
         const data = await response.json();
         if (!data || !Array.isArray(data.list)) return [];
+
+        preconnectPosterOrigins(data.list);
 
         return data.list.map(item => {
             const cleanedName = cleanMediaText(item.vod_name || '');
@@ -557,6 +593,9 @@ function renderHeroSpotlight() {
             <img src="${escapeHtml(featured.vod_pic)}"
                  alt="${safeName}"
                  data-title="${safeName}"
+                 loading="eager"
+                 fetchpriority="high"
+                 decoding="async"
                  referrerpolicy="no-referrer"
                  class="w-full h-full object-cover cursor-pointer"
                  onerror="handlePosterImgError(this)">
@@ -604,7 +643,9 @@ function createPosterCardHtml(item, options = {}) {
                          alt="${safeName}"
                          data-title="${safeName}"
                          referrerpolicy="no-referrer"
-                         loading="lazy"
+                         loading="${options.eager ? 'eager' : 'lazy'}"
+                         ${options.priority ? 'fetchpriority="high"' : ''}
+                         decoding="async"
                          class="poster-img"
                          onerror="handlePosterImgError(this)">
                 ` : `
@@ -677,7 +718,11 @@ function renderPosterWallGrid() {
     const visibleItems = list.slice(0, displayCount);
     posterWallState.renderedCount = visibleItems.length;
 
-    grid.innerHTML = visibleItems.map(item => createPosterCardHtml(item, { showSource: true })).join('');
+    grid.innerHTML = visibleItems.map((item, index) => createPosterCardHtml(item, {
+        showSource: true,
+        eager: index < 4,
+        priority: index < 2
+    })).join('');
 
     if (loadMoreWrap) {
         const hasBufferedFullRow = (list.length - displayCount) >= cols;
@@ -695,6 +740,9 @@ async function switchPosterCategory(category) {
     document.querySelectorAll('#posterCategoryTabs .category-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.category === category);
     });
+
+    // 先立即按新分类重绘已缓存内容，避免等待补页时旧分类海报仍留在墙上。
+    renderPosterWallGrid();
 
     const cols = getPosterGridColumns();
     const targetCount = posterWallState.visibleRows * cols;
