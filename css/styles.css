@@ -72,8 +72,10 @@ body {
 }
 
 .page-bg {
-    background-color: var(--bg-base);
-    background-image: radial-gradient(ellipse 80% 42% at 50% -8%, rgba(225, 29, 72, 0.055), transparent 68%);
+    background-color: #141414;
+    background-image:
+        radial-gradient(ellipse 58% 300px at 50% 0, rgba(110, 24, 32, 0.14), transparent),
+        linear-gradient(180deg, #202022, transparent 560px);
     background-repeat: no-repeat;
     min-height: 100vh;
     min-height: 100dvh;

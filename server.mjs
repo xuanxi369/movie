@@ -201,7 +201,7 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
 });
 
 // 拦截所有其余 .html 请求统一经过模板注入，防止静态中间件裸出未替换占位符的页面
-app.get('*.html', async (req, res, next) => {
+app.get(/\.html$/i, async (req, res, next) => {
   const safeRelative = path.normalize(req.path).replace(/^(\.\.(\/|\\|$))+/, '');
   const candidatePath = path.join(__dirname, safeRelative);
   if (!candidatePath.startsWith(__dirname) || !fs.existsSync(candidatePath)) {
