@@ -363,24 +363,25 @@ body.auth-locked > aside {
     min-width: 0;
     cursor: pointer;
     border-radius: var(--radius-md);
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    animation: poster-card-arrive 320ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease;
 }
 
-.poster-card:nth-child(1) { animation-delay: 0ms; }
-.poster-card:nth-child(2) { animation-delay: 18ms; }
-.poster-card:nth-child(3) { animation-delay: 36ms; }
-.poster-card:nth-child(4) { animation-delay: 54ms; }
-.poster-card:nth-child(5) { animation-delay: 72ms; }
-.poster-card:nth-child(6) { animation-delay: 90ms; }
-.poster-card:nth-child(7) { animation-delay: 108ms; }
-.poster-card:nth-child(8) { animation-delay: 126ms; }
-.poster-card:nth-child(9) { animation-delay: 144ms; }
-.poster-card:nth-child(10) { animation-delay: 162ms; }
-.poster-card:nth-child(11) { animation-delay: 180ms; }
-.poster-card:nth-child(12) { animation-delay: 198ms; }
+.poster-reveal-ready .poster-card:not(.poster-visible) {
+    opacity: 0.18;
+    transform: translateY(10px);
+    transition: opacity 360ms ease, transform 480ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.poster-reveal-ready .poster-card.poster-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
 
 .poster-card:active {
+    transform: scale(0.985);
+}
+
+.poster-reveal-ready .poster-card.poster-visible:active {
     transform: scale(0.985);
 }
 
@@ -698,6 +699,23 @@ body.auth-locked > aside {
     border-color: var(--border-default);
 }
 
+.history-panel.show .history-item {
+    animation: drawer-item-arrive 360ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.history-panel.show .history-item:nth-child(2) { animation-delay: 35ms; }
+.history-panel.show .history-item:nth-child(3) { animation-delay: 70ms; }
+.history-panel.show .history-item:nth-child(4) { animation-delay: 105ms; }
+.history-panel.show .history-item:nth-child(5) { animation-delay: 140ms; }
+
+.settings-panel.show .space-y-4 > section {
+    animation: drawer-item-arrive 360ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.settings-panel.show .space-y-4 > section:nth-child(2) { animation-delay: 35ms; }
+.settings-panel.show .space-y-4 > section:nth-child(3) { animation-delay: 70ms; }
+.settings-panel.show .space-y-4 > section:nth-child(4) { animation-delay: 105ms; }
+
 .history-title {
     font-weight: 600;
     font-size: 0.88rem;
@@ -926,13 +944,13 @@ body.auth-locked > aside {
     to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes poster-card-arrive {
-    from { opacity: 0; transform: translateY(8px) scale(0.985); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
 @keyframes hero-content-arrive {
     from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes drawer-item-arrive {
+    from { opacity: 0.55; transform: translateY(7px); }
     to { opacity: 1; transform: translateY(0); }
 }
 

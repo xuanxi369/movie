@@ -551,6 +551,9 @@ function renderHeroSpotlight() {
 
     const featured = candidates[posterWallState.heroIndex] || candidates[0];
     heroEl.classList.remove('hidden');
+    heroEl.classList.remove('hero-changing');
+    void heroEl.offsetWidth;
+    heroEl.classList.add('hero-changing');
 
     const backdropEl = document.getElementById('heroBackdrop');
     const titleEl = document.getElementById('heroTitle');
@@ -608,6 +611,8 @@ function renderHeroSpotlight() {
         const safeId = String(featured.vod_id || '').replace(/[^\w-]/g, '');
         playBtn.onclick = () => showDetails(safeId, cleanFeaturedName, featured.source_code || '');
     }
+
+    window.setTimeout(() => heroEl.classList.remove('hero-changing'), 520);
 }
 
 function cycleHeroSpotlight() {
@@ -681,6 +686,27 @@ function createPosterCardHtml(item, options = {}) {
     `;
 }
 
+let posterRevealObserver = null;
+
+function observePosterCards(grid) {
+    if (!grid || !('IntersectionObserver' in window)) return;
+    document.documentElement.classList.add('poster-reveal-ready');
+
+    if (!posterRevealObserver) {
+        posterRevealObserver = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+                entry.target.classList.add('poster-visible');
+                posterRevealObserver.unobserve(entry.target);
+            });
+        }, { rootMargin: '0px 0px 48px 0px', threshold: 0.08 });
+    }
+
+    grid.querySelectorAll('.poster-card:not(.poster-visible)').forEach(card => {
+        posterRevealObserver.observe(card);
+    });
+}
+
 function renderPosterWallGrid() {
     const grid = document.getElementById('posterWallGrid');
     const loadMoreWrap = document.getElementById('posterLoadMoreWrap');
@@ -723,6 +749,7 @@ function renderPosterWallGrid() {
         eager: index < 4,
         priority: index < 2
     })).join('');
+    observePosterCards(grid);
 
     if (loadMoreWrap) {
         const hasBufferedFullRow = (list.length - displayCount) >= cols;
