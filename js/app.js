@@ -1,6 +1,6 @@
 // 首页核心业务逻辑：海报墙引擎、多源聚合检索、详情与选集播放
 
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","dbzy","ruyi"]');
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || 'null') ?? [...DEFAULT_SELECTED_APIS];
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]');
 
 let currentEpisodeIndex = 0;
@@ -48,7 +48,7 @@ const SENSITIVE_TYPE_KEYWORDS = [
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        selectedAPIs = ['tyyszy', 'dbzy', 'ruyi'];
+        selectedAPIs = [...DEFAULT_SELECTED_APIS];
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return Boolean(API_SITES[apiKey]);
         });
         if (cleanedAPIs.length !== selectedAPIs.length) {
-            selectedAPIs = cleanedAPIs.length > 0 ? cleanedAPIs : ['tyyszy', 'dbzy', 'ruyi'];
+            selectedAPIs = cleanedAPIs.length > 0 ? cleanedAPIs : [...DEFAULT_SELECTED_APIS];
             localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         }
     }
@@ -196,7 +196,7 @@ function getActivePosterSources() {
         return API_SITES[apiKey] && !API_SITES[apiKey].adult;
     });
 
-    const fallbackPool = ['ruyi', 'tyyszy', 'dbzy', 'jisu'];
+    const fallbackPool = ['ruyi', 'tyyszy', 'hongniu', 'jisu'];
     const pool = validSelected.length > 0 ? validSelected : fallbackPool;
     return pool.slice(0, 4);
 }
@@ -534,7 +534,7 @@ function renderSiteBackdrop(grid) {
 
     // 直接缩绘前景已加载的海报，不给背景发图片请求，也不改变懒加载时机。
     const covers = new Map();
-    const columnCount = window.matchMedia('(max-width: 639px)').matches ? 4 : 6;
+    const columnCount = getPosterGridColumns(grid) === 2 ? 4 : 6;
     for (const img of grid.querySelectorAll('.poster-img')) {
         covers.set(img.src, img);
         if (covers.size === columnCount * 2) break;
@@ -546,12 +546,13 @@ function renderSiteBackdrop(grid) {
     }
 
     const signature = JSON.stringify([columnCount, ...covers.keys()]);
-    const repeatCount = 4;
+    const tileCount = columnCount * 8;
     if (backdrop.firstElementChild?.dataset.posters === signature &&
-        backdrop.querySelectorAll('.is-loaded').length === covers.size * repeatCount) return;
+        backdrop.querySelectorAll('.is-loaded').length === tileCount) return;
 
     const wall = document.createElement('div');
     wall.className = 'site-backdrop-wall';
+    wall.dataset.columns = columnCount;
     wall.dataset.posters = signature;
     const columns = Array.from({ length: columnCount }, () => {
         const column = document.createElement('div');
@@ -562,8 +563,9 @@ function renderSiteBackdrop(grid) {
 
     backdrop.replaceChildren(wall);
     const posterImages = [...covers.values()];
-    for (let repeat = 0; repeat < repeatCount; repeat += 1) {
-      posterImages.forEach((img, index) => {
+    // 片单不足两排时循环复用封面，避免最后几列为空或过短。
+    for (let index = 0; index < tileCount; index += 1) {
+        const img = posterImages[index % posterImages.length];
         const tile = document.createElement('canvas');
         tile.width = 160;
         tile.height = 240;
@@ -581,7 +583,6 @@ function renderSiteBackdrop(grid) {
         };
         if (img.complete) draw();
         else img.addEventListener('load', draw, { once: true });
-      });
     }
 }
 

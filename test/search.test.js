@@ -131,3 +131,41 @@ test('the single-source search endpoint uses the same relevance rule', async () 
     assert.deepEqual(data.list.map(item => item.vod_name), [avengers]);
     assert.equal(data.list[0].source_code, 'zuid');
 });
+
+test('removed sources are unavailable and requests without a source use 如意资源', async () => {
+    const { context, queries } = createPage(() => ({ list: [video(1, avengers)] }));
+    const sources = vm.runInContext('Object.keys(API_SITES)', context);
+    for (const removed of ['heimuer', 'dbzy', 'wolong', 'hwba', 'mozhua', 'wwzy', 'yingju']) {
+        assert.ok(!sources.includes(removed));
+    }
+    const search = await context.fetch(`/api/search?wd=${encodeURIComponent(avengers)}`);
+    assert.equal((await search.json()).list[0].source_code, 'ruyi');
+    const detail = await context.fetch('/api/detail?id=1');
+    assert.equal((await detail.json()).videoInfo.source_code, 'ruyi');
+    assert.ok(queries.every(url => url.hostname === 'cj.rycjapi.com'));
+});
+
+test('new sources accept catalog, search and detail parameters', async () => {
+    const { context, queries } = createPage(() => ({ list: [video(1, avengers)] }));
+    const endpoints = {
+        maotai: 'https://caiji.maotaizy.cc/api.php/provide/vod/at/json/',
+        huya: 'https://www.huyaapi.com/api.php/provide/vod/at/json',
+        hongniu: 'https://www.hongniuzy2.com/api.php/provide/vod',
+        guangsu: 'https://api.guangsuapi.com/api.php/provide/vod',
+        jinying: 'https://jyzyapi.com/provide/vod',
+        xinlang: 'https://api.xinlangapi.com/xinlangapi.php/provide/vod'
+    };
+
+    for (const [source, base] of Object.entries(endpoints)) {
+        const feed = await context.fetchVodFeedFromSource(source, 2);
+        assert.equal(feed[0].source_code, source);
+        const search = await context.searchByAPIAndKeyWord(source, avengers);
+        assert.equal(search[0].source_code, source);
+        const detail = await context.fetch(`/api/detail?id=1&source=${source}`);
+        assert.equal((await detail.json()).videoInfo.source_code, source);
+        const [feedUrl, searchUrl, detailUrl] = queries.slice(-3);
+        assert.equal(feedUrl.href, `${base}?ac=videolist&pg=2`);
+        assert.equal(searchUrl.href, `${base}?ac=videolist&wd=${encodeURIComponent(avengers)}`);
+        assert.equal(detailUrl.href, `${base}?ac=videolist&ids=1`);
+    }
+});

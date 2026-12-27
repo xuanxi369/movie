@@ -26,32 +26,39 @@
 }
 
 .site-backdrop-wall {
+    /* 给倾斜后的顶部和侧边留足覆盖范围，旋转中心固定在视口中部。 */
+    --wall-top: calc(-8vw - 4vh);
     position: absolute;
-    top: -12%;
+    top: var(--wall-top);
     left: 50%;
     display: grid;
     grid-template-columns: 1.02fr 0.94fr 1.08fr 1fr 0.96fr 1.03fr;
     align-items: start;
     gap: clamp(7px, 1.1vw, 18px);
-    width: 116%;
+    width: max(116%, calc(100% + 16vh));
+    transform-origin: 50% calc(50vh - var(--wall-top));
     transform: translateX(-50%) rotate(-8deg);
     min-height: 180%;
     opacity: 0.42;
+}
+
+.site-backdrop-wall[data-columns="4"] {
+    grid-template-columns: 0.97fr 1.07fr 1fr 0.94fr;
 }
 
 .site-backdrop-column {
     display: grid;
     gap: inherit;
     min-width: 0;
-    transform: translateY(var(--offset, 0px)) rotate(var(--angle, 0deg));
+    transform: translateY(var(--offset, 0px));
 }
 
-.site-backdrop-column:nth-child(1) { --offset: -15%; --angle: -2deg; }
-.site-backdrop-column:nth-child(2) { --offset: -4%; --angle: 1deg; }
+.site-backdrop-column:nth-child(1) { --offset: -15%; }
+.site-backdrop-column:nth-child(2) { --offset: -4%; }
 .site-backdrop-column:nth-child(3) { --offset: -23%; }
 /* 下移量随视口缩放，避免整列海报越高，顶部露出的底色越多。 */
-.site-backdrop-column:nth-child(4) { --offset: min(4vh, 48px); --angle: -1deg; }
-.site-backdrop-column:nth-child(5) { --offset: -9%; --angle: 2deg; }
+.site-backdrop-column:nth-child(4) { --offset: min(4vh, 48px); }
+.site-backdrop-column:nth-child(5) { --offset: -9%; }
 .site-backdrop-column:nth-child(6) { --offset: min(3vh, 36px); }
 
 .site-backdrop-poster {
@@ -80,11 +87,6 @@
     .site-backdrop {
         height: 100vh;
         height: 100dvh;
-    }
-
-    .site-backdrop-wall {
-        top: -5%;
-        grid-template-columns: 0.97fr 1.07fr 1fr 0.94fr;
     }
 
     .home-page #searchArea {
