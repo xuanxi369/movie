@@ -70,6 +70,29 @@
     filter: saturate(0.68) brightness(0.76);
 }
 
+@media (min-width: 1024px) {
+    /* 列内继承同一间距。海报向四边外扩，盖住轻微旋转后露出的角。 */
+    .site-backdrop-wall {
+        gap: 0;
+        --tilt: -1.5deg;
+    }
+
+    .site-backdrop-column:nth-child(even) {
+        --tilt: 1.5deg;
+        z-index: 1;
+    }
+
+    .site-backdrop-poster {
+        transform: scale(1.1) rotate(var(--tilt));
+        box-shadow: 0 3px 12px rgb(0 0 0 / 35%);
+    }
+
+    .site-backdrop-poster:nth-child(odd) {
+        transform: scale(1.1) rotate(calc(-1 * var(--tilt)));
+        z-index: 1;
+    }
+}
+
 .site-backdrop-poster.is-loaded {
     opacity: 1;
     animation: backdrop-fade 400ms ease-out;
